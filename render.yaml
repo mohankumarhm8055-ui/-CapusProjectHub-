@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: campusprojecthub-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOW_INMEMORY_FALLBACK
+        value: "false"
+      - key: AI_PROVIDER
+        value: mock
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: REMINDER_INTERVAL_MINUTES
+        value: "15"
+      - key: CLIENT_URL
+        value: https://cumpusprojecthub.netlify.app
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FACULTY_INVITE_CODE
+        sync: false
+      - key: ADMIN_PROVISION_SECRET
+        sync: false
+      - key: EVIDENCE_STORAGE_DIR
+        sync: false
