@@ -1,6 +1,41 @@
+import http from 'node:http'
+import { AddressInfo } from 'node:net'
+import type { Express } from 'express'
 import { authService } from '../../modules/auth/auth.service.js'
 import { UserRole, IPublicUser, UserRepository } from '../../modules/auth/user.model.js'
 import { hashPassword } from '../../modules/auth/auth.service.js'
+
+export async function startTestServer(
+  app: Express,
+  port: number = 0
+): Promise<{ server: http.Server; port: number; baseUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(app)
+    server.once('error', (err) => {
+      reject(err)
+    })
+    server.listen(port, '127.0.0.1', () => {
+      const addr = server.address() as AddressInfo | null
+      if (!addr || typeof addr === 'string') {
+        server.close()
+        reject(new Error('Failed to bind ephemeral HTTP test server port'))
+        return
+      }
+      resolve({
+        server,
+        port: addr.port,
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+      })
+    })
+  })
+}
+
+export async function closeTestServer(server: http.Server | null | undefined): Promise<void> {
+  if (!server) return
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve())
+  })
+}
 
 export interface TestAuthSession {
   id: string

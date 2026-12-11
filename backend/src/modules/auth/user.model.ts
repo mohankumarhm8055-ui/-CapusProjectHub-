@@ -187,6 +187,34 @@ export const UserRepository = {
     return inMemoryUserStore.findByEmail(normalized)
   },
 
+  async findStudentByIdentifier(identifier: string): Promise<IUser | null> {
+    const clean = identifier.trim()
+    if (!clean) return null
+    const cleanLower = clean.toLowerCase()
+    if (isMongoConnected()) {
+      const orClauses: Record<string, any>[] = [
+        { email: cleanLower },
+        { usnOrEmployeeId: new RegExp(`^${clean.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') },
+      ]
+      if (mongoose.Types.ObjectId.isValid(clean)) {
+        orClauses.unshift({ _id: clean })
+      }
+      const doc = await MongoUserModel.findOne({ role: 'student', $or: orClauses }).lean().exec()
+      return doc ? mapUserDoc(doc) : null
+    }
+    assertPersistenceAvailable('user accounts')
+    const all = await inMemoryUserStore.listAll()
+    return (
+      all.find(
+        (u) =>
+          u.role === 'student' &&
+          (u.id === clean ||
+            u.email.toLowerCase() === cleanLower ||
+            (u.usnOrEmployeeId || '').toLowerCase() === cleanLower)
+      ) || null
+    )
+  },
+
   async listAll(): Promise<IUser[]> {
     if (isMongoConnected()) {
       const docs = await MongoUserModel.find({}).sort({ createdAt: -1 }).lean().exec()

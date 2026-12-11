@@ -520,4 +520,83 @@ describe('TASK 1 — Academic Schedule Manager & Template Initialization E2E Sui
     assert.equal(tplRes.status, 200)
     assert.equal(tplRes.payload.data.template.activeVersion, 2)
   })
+
+  it('9. Protects published/historical repository projects from schedule attachment and keeps active projects NOT_PUBLISHED', async () => {
+    const historicalProject = await ProjectRepository.create({
+      title: 'Immutable Historical Benchmark Repository Record',
+      slug: `historical-immutable-${Date.now()}`,
+      abstract: 'Archived published repository project.',
+      problemStatement: 'Baseline benchmark problem.',
+      objectives: ['Preserve historical benchmark'],
+      features: ['Archival search'],
+      modules: [],
+      technologyStack: [{ name: 'Python' }],
+      academicYear: '2023-2024',
+      department: 'Computer Science & Engineering',
+      collegeId: 'rvce-main',
+      teamMembers: [{ name: 'Senior Author', role: 'Lead', isLeader: true }],
+      facultyGuide: { name: 'Dr. Historical Guide', department: 'Computer Science & Engineering' },
+      screenshots: [],
+      reportDocuments: [],
+      sourceType: 'ADMIN_IMPORTED_HISTORICAL',
+      reviewStatus: 'APPROVED',
+      verificationStatus: 'VERIFIED_HISTORICAL',
+      publicationStatus: 'PUBLISHED',
+      uploadedBy: adminUser.id,
+    })
+
+    // 1. New active project initialized during Test 5 must have NOT_PUBLISHED status and remain hidden from repository search
+    const activeSchedRes = await apiJson(`/api/schedules/${publishedScheduleId}`, {
+      headers: faculty1.headers,
+    })
+    const activeProject = await ProjectRepository.findById(activeSchedRes.payload.data.projectId)
+    assert.ok(activeProject)
+    assert.equal(activeProject.publicationStatus, 'NOT_PUBLISHED')
+    assert.equal(activeProject.facultyGuide.facultyId, faculty1.id)
+
+    const repoSearchRes = await apiJson('/api/repository/search?query=Campus Smart Attendance & Lab Tracker', {
+      headers: outsiderStudent.headers,
+    })
+    assert.equal(repoSearchRes.status, 200)
+    assert.equal(
+      repoSearchRes.payload.data.some((p: any) => p.id === activeProject.id),
+      false,
+      'Active scheduled project must remain hidden from public repository search until final publication'
+    )
+
+    // 2. Initialization options must exclude published/historical repository projects
+    const initOptsRes = await apiJson('/api/schedules/initialization-options', {
+      headers: faculty1.headers,
+    })
+    assert.equal(initOptsRes.status, 200)
+    assert.equal(
+      initOptsRes.payload.data.projects.some((p: any) => p.id === historicalProject.id),
+      false,
+      'Historical published repository record must not appear as a schedulable active draft'
+    )
+
+    // 3. Attaching a new schedule directly to historical/published project is rejected (409) and leaves record untouched
+    const attachAttempt = await apiJson('/api/schedules', {
+      method: 'POST',
+      headers: faculty1.headers,
+      body: {
+        projectId: historicalProject.id,
+        templateId: standardTemplateId,
+        assignedStudents: [{ studentId: teamLeaderStudent.id, isTeamLeader: true }],
+        calendarConfig: {
+          timezone: 'UTC_DATE_ONLY',
+          projectStartDate: '2026-06-01',
+          workingDays: [1, 2, 3, 4, 5],
+          holidays: [],
+        },
+      },
+    })
+    assert.equal(attachAttempt.status, 409)
+    assert.equal(attachAttempt.payload.error.code, 'REPOSITORY_PROJECT_PROTECTED')
+
+    const historicalAfter = await ProjectRepository.findById(historicalProject.id)
+    assert.equal(historicalAfter?.publicationStatus, 'PUBLISHED')
+    assert.equal(historicalAfter?.title, 'Immutable Historical Benchmark Repository Record')
+    assert.equal(historicalAfter?.sourceScheduleId, undefined)
+  })
 })

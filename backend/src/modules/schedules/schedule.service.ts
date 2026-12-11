@@ -98,7 +98,7 @@ export class ScheduleService {
       throw httpError(403, 'FORBIDDEN', 'Only faculty or administrators can initialize project schedules.')
     }
     const [allProjects, allUsers, templates] = await Promise.all([
-      ProjectRepository.getAllAccessible('rvce-main'),
+      ProjectRepository.listSchedulableDrafts('rvce-main'),
       UserRepository.listAll(),
       this.listTemplates(),
     ])
@@ -281,6 +281,22 @@ export class ScheduleService {
       if (!existingProject) {
         throw httpError(404, 'PROJECT_NOT_FOUND', 'Selected academic project record was not found.')
       }
+      const isPublishedOrHistorical =
+        existingProject.sourceType === 'ADMIN_IMPORTED_HISTORICAL' ||
+        existingProject.verificationStatus === 'VERIFIED_HISTORICAL' ||
+        existingProject.publicationStatus === 'PUBLISHED' ||
+        existingProject.publicationStatus === 'ARCHIVED' ||
+        (existingProject.verificationStatus === 'FACULTY_APPROVED' &&
+          existingProject.reviewStatus === 'APPROVED' &&
+          existingProject.publicationStatus !== 'NOT_PUBLISHED' &&
+          existingProject.publicationStatus !== 'UNPUBLISHED')
+      if (isPublishedOrHistorical) {
+        throw httpError(
+          409,
+          'REPOSITORY_PROJECT_PROTECTED',
+          'Published or historical repository projects are immutable and cannot have new active schedules attached.'
+        )
+      }
       projectTitle = existingProject.title
       department = existingProject.department
       academicYear = existingProject.academicYear
@@ -308,6 +324,7 @@ export class ScheduleService {
           isLeader: s.isTeamLeader,
         })),
         facultyGuide: {
+          facultyId: guideUser.id,
           name: guideUser.fullName || 'Faculty Guide',
           department: input.newProject.department.trim(),
         },
@@ -316,6 +333,7 @@ export class ScheduleService {
         sourceType: 'STUDENT_SUBMISSION',
         reviewStatus: 'DRAFT',
         verificationStatus: 'PENDING_VERIFICATION',
+        publicationStatus: 'NOT_PUBLISHED',
         uploadedBy: actor.id,
       })
       projectId = createdProj.id
@@ -503,6 +521,11 @@ export class ScheduleService {
       publishedBy: actor.id,
       initialPublishedSnapshot: snapshot,
     })
+
+    await ProjectRepository.update(existing.projectId, {
+      sourceScheduleId: existing.id,
+      academicStatus: 'IN_PROGRESS',
+    }).catch(() => {})
 
     await ScheduleChangeHistoryRepository.createMany([
       {

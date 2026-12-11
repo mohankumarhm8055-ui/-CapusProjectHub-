@@ -15,15 +15,16 @@ import {
   inMemoryProfileStore,
 } from '../modules/connections/connection.model.js'
 import {
+  closeTestServer,
   createAuthenticatedTestUser,
   enableTestInMemoryFallback,
+  startTestServer,
   type TestAuthSession,
 } from './helpers/testAuth.js'
 
 describe('TASK 14 — CampusProjectHub Complete AI System E2E Integration Suite', () => {
   let server: http.Server
   let baseUrl: string
-  const PORT = 5074
 
   let studentA: TestAuthSession
   let studentB: TestAuthSession
@@ -72,17 +73,13 @@ describe('TASK 14 — CampusProjectHub Complete AI System E2E Integration Suite'
       fullName: 'Kiran Kumar',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(PORT, () => {
-        baseUrl = `http://127.0.0.1:${PORT}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   it('1 & 2. Student starts a project idea and AI Mentor maintains conversation context across turns', async () => {
@@ -365,6 +362,7 @@ describe('TASK 14 — CampusProjectHub Complete AI System E2E Integration Suite'
         ...studentA.headers,
       },
       body: JSON.stringify({
+        facultyId: facultyUser.id,
         facultyGuideName: 'Dr. Ramesh Babu',
         comments: 'Ready for faculty review.',
       }),

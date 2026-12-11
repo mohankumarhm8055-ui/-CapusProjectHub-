@@ -5,14 +5,15 @@ import { aiRateLimiter } from '../../../middleware/rateLimit.js'
 
 const router = Router()
 
-// Public / Lightweight STT & TTS utility endpoints (rate-limited)
-router.post('/transcribe', aiRateLimiter, VoiceController.transcribeAudio)
-router.post('/synthesize', aiRateLimiter, VoiceController.synthesizeSpeech)
-
-// Authenticated Voice Session endpoints
+// All Voice Intelligence endpoints require valid authentication & AI rate limiting
 router.use(authenticate)
 router.use(aiRateLimiter)
 
+// Authenticated STT & TTS utility endpoints
+router.post('/transcribe', VoiceController.transcribeAudio)
+router.post('/synthesize', VoiceController.synthesizeSpeech)
+
+// Authenticated Voice Session endpoints
 router.post('/sessions', VoiceController.startSession)
 router.get('/sessions/:sessionId', VoiceController.getSession)
 router.post('/sessions/:sessionId/interact', VoiceController.processVoiceTurn)

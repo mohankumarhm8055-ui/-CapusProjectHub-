@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import { createApp } from '../app.js'
 import { config, validateSecurityConfig } from '../config/env.js'
 import { connectDatabase, disconnectDatabase } from '../config/db.js'
+import { closeTestServer, startTestServer } from './helpers/testAuth.js'
 import { seedRepository } from '../modules/repository/repository.seeder.js'
 import { seedMentorProfiles } from '../modules/connections/connection.model.js'
 import { seedCollegeTemplates } from '../modules/proposals/template.model.js'
@@ -37,23 +38,17 @@ function clearAllInMemoryStores(): void {
 describe('TASK 15 — MongoDB Persistence & Authentication Hardening Integration Suite', () => {
   let server: http.Server | null = null
   let baseUrl = ''
-  const PORT = 5075
 
   const startHttpServer = async () => {
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(PORT, () => {
-        baseUrl = `http://127.0.0.1:${PORT}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   }
 
   const stopHttpServer = async () => {
-    if (!server) return
     const current = server
     server = null
-    await new Promise<void>((resolve) => current.close(() => resolve()))
+    await closeTestServer(current)
   }
 
   before(async () => {
@@ -118,6 +113,7 @@ describe('TASK 15 — MongoDB Persistence & Authentication Hardening Integration
   let student1Id = ''
   let student1Token = ''
   let student2Token = ''
+  let facultyId = ''
   let facultyToken = ''
   let adminToken = ''
   let seniorMentorId = ''
@@ -224,7 +220,9 @@ describe('TASK 15 — MongoDB Persistence & Authentication Hardening Integration
       }),
     })
     assert.equal(facOk.status, 201)
-    facultyToken = (await facOk.json()).data.token
+    const facJson = (await facOk.json()) as any
+    facultyToken = facJson.data.token
+    facultyId = facJson.data.user.id
 
     // Controlled admin bootstrap
     const adminBoot = await fetch(`${baseUrl}/api/auth/bootstrap-admin`, {
@@ -440,7 +438,11 @@ describe('TASK 15 — MongoDB Persistence & Authentication Hardening Integration
     await fetch(`${baseUrl}/api/proposals/${persistedSubmittedProposalId}/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${student1Token}` },
-      body: JSON.stringify({ facultyGuideName: 'Prof. Reviewer', comments: 'Submitting to MongoDB.' }),
+      body: JSON.stringify({
+        facultyId,
+        facultyGuideName: 'Prof. Reviewer',
+        comments: 'Submitting to MongoDB.',
+      }),
     })
 
     // 5. Senior opts in + connection + accept + message

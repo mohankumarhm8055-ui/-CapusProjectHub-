@@ -5,16 +5,22 @@ import { createApp } from '../app.js'
 import { EvaluationRepository } from '../modules/ai/feature-evaluation/evaluation.model.js'
 import { conversationalEngine } from '../modules/ai/conversational-engine/conversational.engine.js'
 import { conversationService } from '../modules/ai/conversation.service.js'
-import { createAuthenticatedTestUser, type TestAuthSession } from './helpers/testAuth.js'
+import {
+  closeTestServer,
+  createAuthenticatedTestUser,
+  startTestServer,
+  type TestAuthSession,
+} from './helpers/testAuth.js'
 
 describe('TASK 11 — AI Academic Proposal Generator Comprehensive Test Suite', () => {
   let server: http.Server
   let baseUrl: string
-  const PORT = 5064
 
   let student1: TestAuthSession
   let student2: TestAuthSession
   let faculty1: TestAuthSession
+  let faculty2: TestAuthSession
+  let admin1: TestAuthSession
 
   let finalizedEvaluationId: string
   let unfinalizedEvaluationId: string
@@ -36,14 +42,20 @@ describe('TASK 11 — AI Academic Proposal Generator Comprehensive Test Suite', 
       role: 'faculty',
       fullName: 'Dr. Ramesh K.',
     })
-
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(PORT, () => {
-        baseUrl = `http://127.0.0.1:${PORT}`
-        resolve()
-      })
+    faculty2 = await createAuthenticatedTestUser({
+      label: 'acad-faculty-2',
+      role: 'faculty',
+      fullName: 'Prof. Unrelated Guide',
     })
+    admin1 = await createAuthenticatedTestUser({
+      label: 'acad-admin-1',
+      role: 'admin',
+      fullName: 'Proposal Admin',
+    })
+
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
 
     const finalizedRecord = await EvaluationRepository.save({
       id: 'eval-finalized-test',
@@ -167,9 +179,7 @@ describe('TASK 11 — AI Academic Proposal Generator Comprehensive Test Suite', 
   })
 
   after(async () => {
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve())
-    })
+    await closeTestServer(server)
   })
 
   it('1. Proposal generation from finalized scope produces confirmed academic proposal', async () => {
@@ -511,6 +521,7 @@ describe('TASK 11 — AI Academic Proposal Generator Comprehensive Test Suite', 
         ...student1.headers,
       },
       body: JSON.stringify({
+        facultyId: faculty1.id,
         facultyGuideName: 'Dr. Ramesh K. (Associate Professor)',
         comments: 'Submitting final proposal for mid-semester review.',
       }),
@@ -623,5 +634,103 @@ describe('TASK 11 — AI Academic Proposal Generator Comprehensive Test Suite', 
     assert.ok(result.responseMarkdown.includes('15 Canonical Sections'))
     assert.ok(result.responseMarkdown.includes('Academic Integrity Notice'))
     assert.ok(result.suggestedFollowUps.includes('Open Proposal Workspace'))
+  })
+
+  it('17. Cross-guide proposal isolation: unrelated faculty cannot list, read, or review another guide proposal', async () => {
+    const f1ListRes = await fetch(`${baseUrl}/api/proposals`, { headers: faculty1.headers })
+    assert.strictEqual(f1ListRes.status, 200)
+    const f1ListJson = (await f1ListRes.json()) as any
+    assert.ok(f1ListJson.data.some((p: any) => p.id === generatedProposalId))
+
+    const f2ListRes = await fetch(`${baseUrl}/api/proposals`, { headers: faculty2.headers })
+    assert.strictEqual(f2ListRes.status, 200)
+    const f2ListJson = (await f2ListRes.json()) as any
+    assert.strictEqual(
+      f2ListJson.data.some((p: any) => p.id === generatedProposalId),
+      false,
+      'Unrelated faculty must not list proposals assigned to another guide'
+    )
+
+    const f2GetRes = await fetch(`${baseUrl}/api/proposals/${generatedProposalId}`, {
+      headers: faculty2.headers,
+    })
+    assert.strictEqual(f2GetRes.status, 403)
+
+    const f2ReviewRes = await fetch(`${baseUrl}/api/proposals/${generatedProposalId}/faculty/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...faculty2.headers },
+      body: JSON.stringify({
+        status: 'APPROVED',
+        comments: 'Unauthorized cross-guide review attempt.',
+      }),
+    })
+    assert.strictEqual(f2ReviewRes.status, 403)
+  })
+
+  it('18. Legacy placeholder assignment (faculty-guide-default) does not grant faculty access while admin retains access', async () => {
+    const genRes = await fetch(`${baseUrl}/api/proposals/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...student1.headers },
+      body: JSON.stringify({
+        evaluationId: finalizedEvaluationId,
+        projectTitle: 'Legacy Placeholder Guide Proposal',
+        documentType: 'MINI_PROJECT_PROPOSAL',
+      }),
+    })
+    assert.strictEqual(genRes.status, 201)
+    const legacyProposalId = ((await genRes.json()) as any).data.id
+
+    // Draft must not be readable or reviewable by faculty or unrelated users
+    const f1DraftRead = await fetch(`${baseUrl}/api/proposals/${legacyProposalId}`, {
+      headers: faculty1.headers,
+    })
+    assert.strictEqual(f1DraftRead.status, 403)
+
+    const submitLegacyRes = await fetch(`${baseUrl}/api/proposals/${legacyProposalId}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...student1.headers },
+      body: JSON.stringify({ comments: 'Submitted without explicit facultyId' }),
+    })
+    assert.strictEqual(submitLegacyRes.status, 200)
+    const legacyJson = (await submitLegacyRes.json()) as any
+    assert.strictEqual(legacyJson.data.submission.facultyId, 'faculty-guide-default')
+
+    // Neither faculty1 nor faculty2 may list, read, or review placeholder-assigned proposal
+    for (const f of [faculty1, faculty2]) {
+      const listRes = await fetch(`${baseUrl}/api/proposals`, { headers: f.headers })
+      const listJson = (await listRes.json()) as any
+      assert.strictEqual(
+        listJson.data.some((p: any) => p.id === legacyProposalId),
+        false,
+        'Placeholder-assigned proposal must not appear in regular faculty queue'
+      )
+
+      const readRes = await fetch(`${baseUrl}/api/proposals/${legacyProposalId}`, {
+        headers: f.headers,
+      })
+      assert.strictEqual(readRes.status, 403)
+
+      const reviewRes = await fetch(`${baseUrl}/api/proposals/${legacyProposalId}/faculty/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...f.headers },
+        body: JSON.stringify({ status: 'APPROVED', comments: 'Attempt on placeholder assignment' }),
+      })
+      assert.strictEqual(reviewRes.status, 403)
+    }
+
+    // Admin retains administrative visibility & review ability
+    const adminListRes = await fetch(`${baseUrl}/api/proposals`, { headers: admin1.headers })
+    const adminListJson = (await adminListRes.json()) as any
+    assert.ok(adminListJson.data.some((p: any) => p.id === legacyProposalId))
+
+    const adminReviewRes = await fetch(`${baseUrl}/api/proposals/${legacyProposalId}/faculty/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...admin1.headers },
+      body: JSON.stringify({
+        status: 'UNDER_REVIEW',
+        comments: 'Administrative triage completed for legacy unassigned submission.',
+      }),
+    })
+    assert.strictEqual(adminReviewRes.status, 200)
   })
 })

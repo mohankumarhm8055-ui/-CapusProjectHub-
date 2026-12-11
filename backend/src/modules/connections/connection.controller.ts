@@ -1,4 +1,4 @@
-import { Request, Response } from 'express'
+import { Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { connectionService } from './connection.service.js'
 import { VALID_MENTORSHIP_PURPOSES } from './connection.types.js'
@@ -40,34 +40,28 @@ const SendMessageSchema = z.object({
 export class ConnectionController {
   // --- Profile Endpoints ---
 
-  async getMyProfile(req: Request, res: Response): Promise<void> {
+  async getMyProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const studentId = req.user!.id
       const profile = await connectionService.getProfile(studentId, studentId)
       res.json({ success: true, data: profile })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to fetch student profile' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async updateMyProfile(req: Request, res: Response): Promise<void> {
+  async updateMyProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const studentId = req.user!.id
       const validated = UpdateProfileSchema.parse(req.body)
       const updated = await connectionService.updateProfile(studentId, validated)
       res.json({ success: true, data: updated })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Invalid profile updates' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async getPublicProfile(req: Request, res: Response): Promise<void> {
+  async getPublicProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const studentId = String(req.params.studentId)
       const requesterId = req.user?.id
@@ -77,17 +71,14 @@ export class ConnectionController {
         return
       }
       res.json({ success: true, data: profile })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to fetch public profile' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
   // --- Connection Request Endpoints ---
 
-  async createRequest(req: Request, res: Response): Promise<void> {
+  async createRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const juniorId = req.user!.id
       const juniorName =
@@ -110,15 +101,12 @@ export class ConnectionController {
       })
 
       res.status(201).json({ success: true, data: request })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code || 'REQUEST_FAILED', message: error.message },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async listRequests(req: Request, res: Response): Promise<void> {
+  async listRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user!.id
       const status = req.query.status as any
@@ -126,15 +114,12 @@ export class ConnectionController {
 
       const connections = await connectionService.listUserConnections(userId, { status, role })
       res.json({ success: true, data: connections })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to list connections' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async getConnection(req: Request, res: Response): Promise<void> {
+  async getConnection(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const userId = req.user!.id
@@ -151,30 +136,24 @@ export class ConnectionController {
       }
 
       res.json({ success: true, data: conn })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to retrieve connection' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async acceptRequest(req: Request, res: Response): Promise<void> {
+  async acceptRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const seniorId = req.user!.id
 
       const accepted = await connectionService.acceptConnectionRequest(id, seniorId)
       res.json({ success: true, data: accepted })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to accept request' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async declineRequest(req: Request, res: Response): Promise<void> {
+  async declineRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const seniorId = req.user!.id
@@ -182,47 +161,38 @@ export class ConnectionController {
 
       const declined = await connectionService.declineConnectionRequest(id, seniorId, reason)
       res.json({ success: true, data: declined })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to decline request' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async cancelRequest(req: Request, res: Response): Promise<void> {
+  async cancelRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const juniorId = req.user!.id
 
       const cancelled = await connectionService.cancelConnectionRequest(id, juniorId)
       res.json({ success: true, data: cancelled })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to cancel request' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async blockConnection(req: Request, res: Response): Promise<void> {
+  async blockConnection(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const userId = req.user!.id
 
       const blocked = await connectionService.blockConnection(id, userId)
       res.json({ success: true, data: blocked })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to block connection' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
   // --- Secure Messaging Endpoints ---
 
-  async sendMessage(req: Request, res: Response): Promise<void> {
+  async sendMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const senderId = req.user!.id
@@ -237,83 +207,65 @@ export class ConnectionController {
       })
 
       res.status(201).json({ success: true, data: message })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code || 'SEND_MESSAGE_FAILED', message: error.message },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async getMessages(req: Request, res: Response): Promise<void> {
+  async getMessages(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const userId = req.user!.id
 
       const messages = await connectionService.getMessages(id, userId)
       res.json({ success: true, data: messages })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 400).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to fetch messages' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async markMessagesRead(req: Request, res: Response): Promise<void> {
+  async markMessagesRead(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = String(req.params.id)
       const userId = req.user!.id
 
       const count = await connectionService.markMessagesAsRead(id, userId)
       res.json({ success: true, markedCount: count })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to mark messages read' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
   // --- Notifications Endpoints ---
 
-  async getNotifications(req: Request, res: Response): Promise<void> {
+  async getNotifications(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user!.id
       const notifs = await connectionService.getNotifications(userId)
       res.json({ success: true, data: notifs })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to fetch notifications' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async markNotificationRead(req: Request, res: Response): Promise<void> {
+  async markNotificationRead(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const notifId = String(req.params.notifId)
       const userId = req.user!.id
       const updated = await connectionService.markNotificationRead(notifId, userId)
       res.json({ success: true, updated })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to mark notification read' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 
-  async markAllNotificationsRead(req: Request, res: Response): Promise<void> {
+  async markAllNotificationsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user!.id
       const count = await connectionService.markAllNotificationsRead(userId)
       res.json({ success: true, markedCount: count })
-    } catch (error: any) {
-      res.status(error.statusCode || error.status || 500).json({
-        success: false,
-        error: { code: error.code, message: error.message || 'Failed to mark all notifications read' },
-      })
+    } catch (error) {
+      next(error)
     }
   }
 }

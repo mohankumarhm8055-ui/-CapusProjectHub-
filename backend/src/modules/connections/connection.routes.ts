@@ -8,27 +8,33 @@ const router = Router()
 router.use(authenticate)
 
 // 1. Profile Management
-router.get('/profile/me', (req, res) => connectionController.getMyProfile(req, res))
-router.patch('/profile/me', (req, res) => connectionController.updateMyProfile(req, res))
-router.get('/profile/:studentId', (req, res) => connectionController.getPublicProfile(req, res))
+router.get('/profile/me', (req, res, next) => connectionController.getMyProfile(req, res, next))
+router.patch('/profile/me', (req, res, next) => connectionController.updateMyProfile(req, res, next))
+router.get('/profile/:studentId', (req, res, next) => connectionController.getPublicProfile(req, res, next))
 
 // 2. Notifications
-router.get('/notifications', (req, res) => connectionController.getNotifications(req, res))
-router.patch('/notifications/read-all', (req, res) => connectionController.markAllNotificationsRead(req, res))
-router.patch('/notifications/:notifId/read', (req, res) => connectionController.markNotificationRead(req, res))
+router.get('/notifications', (req, res, next) => connectionController.getNotifications(req, res, next))
+router.patch('/notifications/read-all', (req, res, next) =>
+  connectionController.markAllNotificationsRead(req, res, next)
+)
+router.patch('/notifications/:notifId/read', (req, res, next) =>
+  connectionController.markNotificationRead(req, res, next)
+)
 
 // 3. Requests Lifecycle
-router.post('/requests', (req, res) => connectionController.createRequest(req, res))
-router.get('/requests', (req, res) => connectionController.listRequests(req, res))
-router.get('/:id', (req, res) => connectionController.getConnection(req, res))
-router.patch('/:id/accept', (req, res) => connectionController.acceptRequest(req, res))
-router.patch('/:id/decline', (req, res) => connectionController.declineRequest(req, res))
-router.patch('/:id/cancel', (req, res) => connectionController.cancelRequest(req, res))
-router.patch('/:id/block', (req, res) => connectionController.blockConnection(req, res))
+router.post('/requests', (req, res, next) => connectionController.createRequest(req, res, next))
+router.get('/requests', (req, res, next) => connectionController.listRequests(req, res, next))
+router.get('/:id', (req, res, next) => connectionController.getConnection(req, res, next))
+router.patch('/:id/accept', (req, res, next) => connectionController.acceptRequest(req, res, next))
+router.patch('/:id/decline', (req, res, next) => connectionController.declineRequest(req, res, next))
+router.patch('/:id/cancel', (req, res, next) => connectionController.cancelRequest(req, res, next))
+router.patch('/:id/block', (req, res, next) => connectionController.blockConnection(req, res, next))
 
 // 4. Secure Messaging Channel
-router.get('/:id/messages', (req, res) => connectionController.getMessages(req, res))
-router.post('/:id/messages', (req, res) => connectionController.sendMessage(req, res))
-router.patch('/:id/messages/read', (req, res) => connectionController.markMessagesRead(req, res))
+router.get('/:id/messages', (req, res, next) => connectionController.getMessages(req, res, next))
+router.post('/:id/messages', (req, res, next) => connectionController.sendMessage(req, res, next))
+router.patch('/:id/messages/read', (req, res, next) =>
+  connectionController.markMessagesRead(req, res, next)
+)
 
 export default router

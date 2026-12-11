@@ -13,7 +13,7 @@ const interactSchema = z.object({
 })
 
 const transcribeSchema = z.object({
-  audioBase64: z.string().optional(),
+  audioBase64: z.string().max(10_000_000, 'Audio payload exceeds maximum allowed size').optional(),
   language: z.enum(['auto', 'en', 'kn', 'hi']).optional(),
 })
 

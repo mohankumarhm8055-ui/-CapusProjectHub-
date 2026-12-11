@@ -160,6 +160,8 @@ export const AcademicSchedulePage: React.FC = () => {
         setInitOptions(opts)
         if (opts.projects.length > 0 && !selectedProjectId) {
           setSelectedProjectId(opts.projects[0].id)
+        } else if (opts.projects.length === 0) {
+          setProjectChoiceMode('new')
         }
         if (opts.templates.length > 0 && !selectedTemplateId) {
           setSelectedTemplateId(opts.templates[0].id)

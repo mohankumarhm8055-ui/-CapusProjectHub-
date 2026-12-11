@@ -712,4 +712,46 @@ describe('TASK 6 — Final Project Completion & Controlled Publication E2E Suite
     assert.equal(reloaded.payload.data.lifecycle.finalSubmissionRevisions.length, 2)
     assert.ok(reloaded.payload.data.lifecycle.auditHistory.length >= 6)
   })
+
+  it('9. Preserves historical repository records and isolates final publication to the active schedule project', async () => {
+    const historicalProject = await ProjectRepository.create({
+      title: 'Existing Historical IoT Energy Monitor',
+      slug: `t6-historical-iot-${Date.now()}`,
+      abstract: 'Historical published capstone baseline.',
+      problemStatement: 'Baseline power metering.',
+      objectives: ['Monitor campus power'],
+      features: ['Historical metrics'],
+      modules: [],
+      technologyStack: [{ name: 'MQTT' }],
+      academicYear: '2022–23',
+      department: 'Electrical & Electronics Engineering',
+      collegeId: 'rvce-main',
+      teamMembers: [{ name: 'Alumni Lead', role: 'Lead', isLeader: true }],
+      facultyGuide: { name: 'Dr. Anand Kulkarni', department: 'Electrical & Electronics Engineering' },
+      screenshots: [],
+      reportDocuments: [],
+      sourceType: 'ADMIN_IMPORTED_HISTORICAL',
+      reviewStatus: 'APPROVED',
+      verificationStatus: 'VERIFIED_HISTORICAL',
+      publicationStatus: 'PUBLISHED',
+      uploadedBy: adminUser.id,
+    })
+
+    // Published active schedule project in earlier tests must carry facultyGuide.facultyId & own sourceScheduleId
+    const activeProject = await ProjectRepository.findById(projectId)
+    assert.equal(activeProject?.sourceScheduleId, scheduleId)
+    assert.equal(activeProject?.facultyGuide.facultyId, faculty1.id)
+
+    // Historical project must remain completely unchanged and searchable
+    const histReloaded = await ProjectRepository.findById(historicalProject.id)
+    assert.equal(histReloaded?.publicationStatus, 'PUBLISHED')
+    assert.equal(histReloaded?.sourceScheduleId, undefined)
+    assert.equal(histReloaded?.title, 'Existing Historical IoT Energy Monitor')
+
+    const searchHist = await apiJson('/api/repository/search?query=Existing Historical IoT Energy Monitor', {
+      headers: student2.headers,
+    })
+    assert.equal(searchHist.status, 200)
+    assert.ok(searchHist.payload.data.some((p: any) => p.id === historicalProject.id))
+  })
 })

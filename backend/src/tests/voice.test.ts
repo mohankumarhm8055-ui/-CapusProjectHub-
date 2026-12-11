@@ -1,8 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { AddressInfo } from 'node:net'
+import jwt from 'jsonwebtoken'
+import { createApp } from '../app.js'
+import { config } from '../config/env.js'
 import { voiceService } from '../modules/ai/voice/voice.service.js'
 import { conversationService } from '../modules/ai/conversation.service.js'
-import { isValidStateTransition, inMemoryVoiceSessionStore } from '../modules/ai/voice/voice.session.model.js'
+import { isValidStateTransition } from '../modules/ai/voice/voice.session.model.js'
+import { createAuthenticatedTestUser, enableTestInMemoryFallback } from './helpers/testAuth.js'
 
 test('Voice Intelligence Engine Test Suite (TASK 7)', async (t) => {
   process.env.ALLOW_INMEMORY_FALLBACK = 'true'
@@ -127,5 +132,126 @@ test('Voice Intelligence Engine Test Suite (TASK 7)', async (t) => {
       /Forbidden/,
       'Must reject unauthorized access with 403 Forbidden'
     )
+  })
+
+  await t.test('9. HTTP Security: /transcribe and /synthesize reject unauthenticated, invalid, expired, and revoked tokens', async () => {
+    enableTestInMemoryFallback()
+    const student = await createAuthenticatedTestUser({
+      label: 'voice-http-student',
+      role: 'student',
+      fullName: 'Voice Security Student',
+    })
+
+    const app = createApp()
+    const server = await new Promise<import('node:http').Server>((resolve, reject) => {
+      const s = app.listen(0, '127.0.0.1')
+      s.once('listening', () => resolve(s))
+      s.once('error', reject)
+    })
+
+    try {
+      const port = (server.address() as AddressInfo).port
+      const baseUrl = `http://127.0.0.1:${port}`
+      const sampleAudio = Buffer.from('test-audio').toString('base64')
+
+      // Unauthenticated callers must get 401
+      const unauthTranscribe = await fetch(`${baseUrl}/api/ai/voice/transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioBase64: sampleAudio, language: 'en' }),
+      })
+      assert.equal(unauthTranscribe.status, 401)
+
+      const unauthSynthesize = await fetch(`${baseUrl}/api/ai/voice/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Hello CampusProjectHub', language: 'en' }),
+      })
+      assert.equal(unauthSynthesize.status, 401)
+
+      // Invalid token must get 401
+      const invalidTokenRes = await fetch(`${baseUrl}/api/ai/voice/synthesize`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer invalid.jwt.token',
+        },
+        body: JSON.stringify({ text: 'Hello CampusProjectHub', language: 'en' }),
+      })
+      assert.equal(invalidTokenRes.status, 401)
+
+      // Expired token must get 401
+      const expiredToken = jwt.sign(
+        { sub: student.id, role: 'student', jti: 'expired-jti' },
+        config.JWT_SECRET,
+        { expiresIn: -10 }
+      )
+      const expiredRes = await fetch(`${baseUrl}/api/ai/voice/transcribe`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${expiredToken}`,
+        },
+        body: JSON.stringify({ audioBase64: sampleAudio, language: 'en' }),
+      })
+      assert.equal(expiredRes.status, 401)
+
+      // Authenticated caller succeeds on both endpoints
+      const authTranscribe = await fetch(`${baseUrl}/api/ai/voice/transcribe`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...student.headers,
+        },
+        body: JSON.stringify({ audioBase64: sampleAudio, language: 'en' }),
+      })
+      assert.equal(authTranscribe.status, 200)
+      const authTranscribeJson = (await authTranscribe.json()) as any
+      assert.equal(authTranscribeJson.success, true)
+      assert.ok(authTranscribeJson.data.preservedTechnicalTerms.includes('React'))
+
+      const authSynthesize = await fetch(`${baseUrl}/api/ai/voice/synthesize`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...student.headers,
+        },
+        body: JSON.stringify({ text: 'Voice authorization verified.', language: 'en' }),
+      })
+      assert.equal(authSynthesize.status, 200)
+      const authSynthesizeJson = (await authSynthesize.json()) as any
+      assert.equal(authSynthesizeJson.success, true)
+      assert.ok(authSynthesizeJson.data.audioUrl.startsWith('data:audio/wav;base64,'))
+
+      // Non-transcribe voice endpoint rejects >2MB payload (bounded at 2MB instead of 25MB)
+      const oversizedSynthesize = await fetch(`${baseUrl}/api/ai/voice/synthesize`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...student.headers,
+        },
+        body: JSON.stringify({ text: 'a'.repeat(2_200_000), language: 'en' }),
+      })
+      assert.equal(oversizedSynthesize.status, 413)
+
+      // Revoked token after logout must get 401
+      const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: student.headers,
+      })
+      assert.equal(logoutRes.status, 200)
+
+      const revokedTranscribe = await fetch(`${baseUrl}/api/ai/voice/transcribe`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...student.headers,
+        },
+        body: JSON.stringify({ audioBase64: sampleAudio, language: 'en' }),
+      })
+      assert.equal(revokedTranscribe.status, 401)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 })

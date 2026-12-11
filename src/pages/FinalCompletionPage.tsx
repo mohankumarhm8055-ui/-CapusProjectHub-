@@ -505,7 +505,7 @@ const FinalCompletionPage: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Navbar />
 
-      <main className="flex-1 pt-24 pb-16 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <main className="flex-1 py-8 sm:py-10 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Header & Project Selector */}
         <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -730,15 +730,31 @@ const FinalCompletionPage: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {(
                         [
-                          { slot: 'FINAL_REPORT', label: 'Final Project Report (PDF/DOCX)', multiple: false },
-                          { slot: 'PRESENTATION', label: 'Presentation Slides (PDF/PPTX)', multiple: false },
                           {
-                            slot: 'ARCHITECTURE_DIAGRAM',
-                            label: 'Architecture Diagram (PNG/SVG/PDF)',
+                            slot: 'FINAL_REPORT',
+                            label: 'Final Project Report (PDF / DOCX)',
+                            accept: '.pdf,.docx',
                             multiple: false,
                           },
-                          { slot: 'SCREENSHOT', label: 'Application Screenshots (Images)', multiple: true },
-                        ] as Array<{ slot: DeliverableSlotKind; label: string; multiple: boolean }>
+                          {
+                            slot: 'PRESENTATION',
+                            label: 'Presentation Slides (PDF / DOCX)',
+                            accept: '.pdf,.docx',
+                            multiple: false,
+                          },
+                          {
+                            slot: 'ARCHITECTURE_DIAGRAM',
+                            label: 'Architecture Diagram (PNG / JPG / WEBP / PDF)',
+                            accept: '.png,.jpg,.jpeg,.webp,.pdf',
+                            multiple: false,
+                          },
+                          {
+                            slot: 'SCREENSHOT',
+                            label: 'Application Screenshots (PNG / JPG / JPEG / WEBP)',
+                            accept: '.png,.jpg,.jpeg,.webp',
+                            multiple: true,
+                          },
+                        ] as Array<{ slot: DeliverableSlotKind; label: string; accept: string; multiple: boolean }>
                       ).map((box) => (
                         <label
                           key={box.slot}
@@ -750,6 +766,7 @@ const FinalCompletionPage: React.FC = () => {
                           </div>
                           <input
                             type="file"
+                            accept={box.accept}
                             multiple={box.multiple}
                             disabled={!canEditSubmission}
                             onChange={(e) => handleFilePick(box.slot, e.target.files)}

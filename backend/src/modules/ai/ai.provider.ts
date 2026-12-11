@@ -6,6 +6,52 @@ import {
   StreamCallbacks,
 } from './ai.types.js'
 
+const RETRYABLE_STATUS_CODES = new Set([429, 502, 503, 504])
+const DEFAULT_AI_TIMEOUT_MS = 25000
+
+async function fetchWithTimeoutAndRetry(
+  url: string,
+  init: RequestInit,
+  externalSignal?: AbortSignal,
+  timeoutMs = DEFAULT_AI_TIMEOUT_MS,
+  maxRetries = 2
+): Promise<Response> {
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(new Error('AI provider request timed out.')), timeoutMs)
+    const onExternalAbort = () => controller.abort(externalSignal?.reason)
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        clearTimeout(timer)
+        throw new Error('AI request aborted.')
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal })
+      clearTimeout(timer)
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
+
+      if (RETRYABLE_STATUS_CODES.has(res.status) && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+        continue
+      }
+      return res
+    } catch (err) {
+      clearTimeout(timer)
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
+      lastErr = err
+      if (externalSignal?.aborted || attempt >= maxRetries) {
+        throw err
+      }
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('AI provider request failed.')
+}
+
 export const SYSTEM_MENTOR_PROMPT = `You are "CampusProjectHub AI Mentor — Your Honest Academic Project Guide."
 
 Your mission is to guide college students like an experienced, honest, analytical university project mentor and examiner. You evaluate any academic project idea the student brings, inspect verified college repository records, identify strengths/risks, prevent over-engineering, and ask focused follow-up questions progressively.
@@ -413,23 +459,29 @@ export class GeminiAIProvider implements IAIProvider {
       parts: [{ text: m.content }],
     }))
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${this.apiKey}`
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        systemInstruction: {
-          parts: [{ text: options.systemPrompt || SYSTEM_MENTOR_PROMPT }],
+    const res = await fetchWithTimeoutAndRetry(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
         },
-        generationConfig: {
-          temperature: options.temperature ?? 0.7,
-          maxOutputTokens: options.maxTokens ?? 2048,
-        },
-      }),
-      signal: options.abortSignal,
-    })
+        body: JSON.stringify({
+          contents,
+          systemInstruction: {
+            parts: [{ text: options.systemPrompt || SYSTEM_MENTOR_PROMPT }],
+          },
+          generationConfig: {
+            temperature: options.temperature ?? 0.7,
+            maxOutputTokens: options.maxTokens ?? 2048,
+          },
+        }),
+      },
+      options.abortSignal
+    )
 
     if (!res.ok) {
       const errText = await res.text()
@@ -459,23 +511,29 @@ export class GeminiAIProvider implements IAIProvider {
       parts: [{ text: m.content }],
     }))
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:streamGenerateContent?alt=sse&key=${this.apiKey}`
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:streamGenerateContent?alt=sse`
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        systemInstruction: {
-          parts: [{ text: options.systemPrompt || SYSTEM_MENTOR_PROMPT }],
+    const res = await fetchWithTimeoutAndRetry(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.apiKey,
         },
-        generationConfig: {
-          temperature: options.temperature ?? 0.7,
-          maxOutputTokens: options.maxTokens ?? 2048,
-        },
-      }),
-      signal: options.abortSignal,
-    })
+        body: JSON.stringify({
+          contents,
+          systemInstruction: {
+            parts: [{ text: options.systemPrompt || SYSTEM_MENTOR_PROMPT }],
+          },
+          generationConfig: {
+            temperature: options.temperature ?? 0.7,
+            maxOutputTokens: options.maxTokens ?? 2048,
+          },
+        }),
+      },
+      options.abortSignal
+    )
 
     if (!res.ok || !res.body) {
       const errText = await res.text()
@@ -550,20 +608,23 @@ export class OpenAIProvider implements IAIProvider {
       ...options.messages.map((m) => ({ role: m.role, content: m.content })),
     ]
 
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.apiKey}`,
+    const res = await fetchWithTimeoutAndRetry(
+      'https://api.openai.com/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.model,
+          messages,
+          temperature: options.temperature ?? 0.7,
+          max_tokens: options.maxTokens ?? 2048,
+        }),
       },
-      body: JSON.stringify({
-        model: this.model,
-        messages,
-        temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxTokens ?? 2048,
-      }),
-      signal: options.abortSignal,
-    })
+      options.abortSignal
+    )
 
     if (!res.ok) {
       const errText = await res.text()
@@ -591,21 +652,24 @@ export class OpenAIProvider implements IAIProvider {
       ...options.messages.map((m) => ({ role: m.role, content: m.content })),
     ]
 
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.apiKey}`,
+    const res = await fetchWithTimeoutAndRetry(
+      'https://api.openai.com/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.model,
+          messages,
+          temperature: options.temperature ?? 0.7,
+          max_tokens: options.maxTokens ?? 2048,
+          stream: true,
+        }),
       },
-      body: JSON.stringify({
-        model: this.model,
-        messages,
-        temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxTokens ?? 2048,
-        stream: true,
-      }),
-      signal: options.abortSignal,
-    })
+      options.abortSignal
+    )
 
     if (!res.ok || !res.body) {
       const errText = await res.text()

@@ -1,22 +1,23 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
+import http from 'node:http'
 import { createApp } from '../app.js'
-import { Server } from 'http'
 import { inMemoryEvaluationStore } from '../modules/ai/feature-evaluation/evaluation.model.js'
 import { seedRepository } from '../modules/repository/repository.seeder.js'
 import { contextEngine } from '../modules/ai/feature-evaluation/context.engine.js'
 import { conversationalEngine } from '../modules/ai/conversational-engine/conversational.engine.js'
 import { conversationService } from '../modules/ai/conversation.service.js'
 import {
+  closeTestServer,
   createAuthenticatedTestUser,
   enableTestInMemoryFallback,
+  startTestServer,
   type TestAuthSession,
 } from './helpers/testAuth.js'
 
 describe('TASK 10 — Comprehensive Feature Evaluation Engine & Scope Finalization Test Suite', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const port = 5059
   let evaluationId: string
   let studentLead: TestAuthSession
   let imposterStudent: TestAuthSession
@@ -37,18 +38,14 @@ describe('TASK 10 — Comprehensive Feature Evaluation Engine & Scope Finalizati
       fullName: 'Imposter Student 99',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(port, () => {
-        baseUrl = `http://127.0.0.1:${port}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
     inMemoryEvaluationStore.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   test('1. New project idea evaluation evaluates multiple features', async () => {

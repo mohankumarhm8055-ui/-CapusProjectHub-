@@ -3,9 +3,42 @@ import { z } from 'zod'
 import { repositorySearchService } from './repository.search.service.js'
 import { repositoryIngestionService } from './repository.ingestion.service.js'
 import { repositorySubmissionService } from './repository.submission.service.js'
-import { ProjectRepository, VerificationStatus, ITeamMember } from './project.model.js'
+import { ProjectRepository, VerificationStatus, ITeamMember, IProject } from './project.model.js'
 import { AuditLogRepository } from './auditLog.model.js'
 import { connectionService } from '../connections/connection.service.js'
+import { isValidAssignedFacultyId } from '../proposals/proposal.model.js'
+import { ProjectScheduleRepository } from '../schedules/schedule.model.js'
+
+function isProjectPubliclyVerified(project: IProject): boolean {
+  const isBlockedByPublication =
+    project.publicationStatus === 'NOT_PUBLISHED' ||
+    project.publicationStatus === 'UNPUBLISHED' ||
+    project.publicationStatus === 'ARCHIVED'
+
+  return (
+    !isBlockedByPublication &&
+    (project.verificationStatus === 'VERIFIED_HISTORICAL' ||
+      (project.verificationStatus === 'FACULTY_APPROVED' && project.reviewStatus === 'APPROVED'))
+  )
+}
+
+async function isAssignedRepositoryGuide(facultyUserId: string, project: IProject): Promise<boolean> {
+  if (!isValidAssignedFacultyId(facultyUserId)) return false
+  const guideFacultyId = project.facultyGuide?.facultyId?.trim()
+  if (isValidAssignedFacultyId(guideFacultyId) && guideFacultyId === facultyUserId) {
+    return true
+  }
+  if (project.sourceScheduleId) {
+    const schedule = await ProjectScheduleRepository.findById(project.sourceScheduleId)
+    if (
+      schedule &&
+      (schedule.facultyGuideId === facultyUserId || schedule.createdByFacultyId === facultyUserId)
+    ) {
+      return true
+    }
+  }
+  return false
+}
 
 async function sanitizeTeamMembersForPublic(members: ITeamMember[], requesterId?: string) {
   return Promise.all(
@@ -127,20 +160,14 @@ export const RepositoryController = {
       }
 
       // Check if project is authorized for viewing (must be verified + not unpublished/archived/draft-only)
-      const isBlockedByPublication =
-        project.publicationStatus === 'NOT_PUBLISHED' ||
-        project.publicationStatus === 'UNPUBLISHED' ||
-        project.publicationStatus === 'ARCHIVED'
-
-      const isVerified =
-        !isBlockedByPublication &&
-        (project.verificationStatus === 'VERIFIED_HISTORICAL' ||
-          (project.verificationStatus === 'FACULTY_APPROVED' && project.reviewStatus === 'APPROVED'))
+      const isVerified = isProjectPubliclyVerified(project)
 
       const isOwner = req.user?.id === project.uploadedBy
       const isAdmin = req.user?.role === 'admin'
       const isFacultyAuthorized =
-        req.user?.role === 'faculty' && project.reviewStatus !== 'DRAFT'
+        req.user?.role === 'faculty' &&
+        project.reviewStatus !== 'DRAFT' &&
+        (await isAssignedRepositoryGuide(req.user.id, project))
 
       if (!isVerified && !isOwner && !isAdmin && !isFacultyAuthorized) {
         res.status(403).json({
@@ -376,6 +403,8 @@ export const RepositoryController = {
         technologyStack: techStack,
         objectives: payload.objectives || [],
         features: payload.features || [],
+        facultyId: payload.facultyId || payload.facultyGuideId,
+        facultyGuideName: payload.facultyGuideName || payload.mentorFacultyName,
       })
 
       res.status(201).json({
@@ -427,10 +456,29 @@ export const RepositoryController = {
         })
         return
       }
-      const facultyId = req.user?.id || 'faculty-user'
+      const facultyId = req.user?.id || ''
       const projectId = String(req.params.id)
       const decision = req.body.decision
       const notes = req.body.notes || req.body.reviewComments || 'Faculty review decision'
+
+      const existingProject = await ProjectRepository.findById(projectId)
+      if (!existingProject) {
+        res.status(404).json({ success: false, error: { message: 'Project not found' } })
+        return
+      }
+
+      if (
+        req.user?.role === 'faculty' &&
+        !(await isAssignedRepositoryGuide(facultyId, existingProject))
+      ) {
+        res.status(403).json({
+          success: false,
+          error: {
+            message: 'Forbidden: Only the assigned faculty supervisor or an administrator can review this submission',
+          },
+        })
+        return
+      }
 
       if (!['APPROVE', 'REJECT', 'REQUEST_CHANGES'].includes(decision)) {
         res.status(400).json({ success: false, error: { message: 'Invalid faculty decision' } })
@@ -582,12 +630,20 @@ export const RepositoryController = {
     try {
       const projectId = String(req.params.projectId)
       const project = await ProjectRepository.findById(projectId)
-      const isOwner = project && req.user?.id === project.uploadedBy
-      const isAdminOrFaculty = req.user?.role === 'faculty' || req.user?.role === 'admin'
-      if (project && !isOwner && !isAdminOrFaculty) {
+      const isOwner = Boolean(project && req.user?.id === project.uploadedBy)
+      const isAdmin = req.user?.role === 'admin'
+      const isAssignedGuide = Boolean(
+        project &&
+          req.user?.role === 'faculty' &&
+          (isProjectPubliclyVerified(project) ||
+            (project.reviewStatus !== 'DRAFT' && (await isAssignedRepositoryGuide(req.user.id, project))))
+      )
+      if (project && !isOwner && !isAdmin && !isAssignedGuide) {
         res.status(403).json({
           success: false,
-          error: { message: 'Forbidden: Audit trail access restricted to project owner or faculty/admin' },
+          error: {
+            message: 'Forbidden: Audit trail access restricted to project owner, assigned supervisor, or admin',
+          },
         })
         return
       }

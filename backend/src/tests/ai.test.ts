@@ -1,15 +1,19 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
+import http from 'node:http'
 import { createApp } from '../app.js'
-import { Server } from 'http'
 import { inMemoryConversationStore } from '../modules/ai/conversation.model.js'
 import { inMemoryMessageStore } from '../modules/ai/message.model.js'
-import { createAuthenticatedTestUser, type TestAuthSession } from './helpers/testAuth.js'
+import {
+  closeTestServer,
+  createAuthenticatedTestUser,
+  startTestServer,
+  type TestAuthSession,
+} from './helpers/testAuth.js'
 
 describe('AI Project Mentor Backend API Test Suite', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const port = 5055
   let student1: TestAuthSession
   let student2: TestAuthSession
 
@@ -25,19 +29,15 @@ describe('AI Project Mentor Backend API Test Suite', () => {
       fullName: 'Student 202',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(port, () => {
-        baseUrl = `http://127.0.0.1:${port}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
     await inMemoryConversationStore.clear()
     await inMemoryMessageStore.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   test('1. GET /api/ai/status should return system identity and streaming capability', async () => {
@@ -238,5 +238,42 @@ describe('AI Project Mentor Backend API Test Suite', () => {
       headers: student1.headers,
     })
     assert.strictEqual(verifyRes.status, 404)
+  })
+
+  test('9. GeminiAIProvider retries 429 rate-limit and sends key via header rather than URL', async () => {
+    const { GeminiAIProvider } = await import('../modules/ai/ai.provider.js')
+    const provider = new GeminiAIProvider('test-gemini-secret-key', 'gemini-1.5-flash')
+    const origFetch = globalThis.fetch
+    let calls = 0
+    let seenUrl = ''
+    let seenHeaderKey = ''
+
+    globalThis.fetch = (async (input: any, init?: any) => {
+      calls++
+      seenUrl = String(input)
+      seenHeaderKey = init?.headers?.['x-goog-api-key'] || ''
+      if (calls === 1) {
+        return new Response('Rate limited', { status: 429 })
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Verified retry response' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as typeof fetch
+
+    try {
+      const result = await provider.generateResponse({
+        messages: [{ role: 'user', content: 'Explain REST APIs' }],
+      })
+      assert.strictEqual(calls, 2)
+      assert.strictEqual(seenUrl.includes('test-gemini-secret-key'), false)
+      assert.strictEqual(seenHeaderKey, 'test-gemini-secret-key')
+      assert.strictEqual(result.content, 'Verified retry response')
+      assert.strictEqual(result.provider, 'gemini')
+    } finally {
+      globalThis.fetch = origFetch
+    }
   })
 })

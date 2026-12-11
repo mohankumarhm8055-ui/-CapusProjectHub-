@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import {
+  isValidAssignedFacultyId,
   proposalRepository,
   DocumentType,
   IProposal,
@@ -112,6 +113,15 @@ export class ProposalController {
     return req.user?.role === 'faculty' || req.user?.role === 'admin'
   }
 
+  private isAssignedSupervisor(reviewerId: string, proposal: IProposal): boolean {
+    const assignedFacultyId = proposal.submission?.facultyId?.trim()
+    return Boolean(
+      assignedFacultyId &&
+        isValidAssignedFacultyId(assignedFacultyId) &&
+        assignedFacultyId === reviewerId
+    )
+  }
+
   private canReadProposal(req: Request, proposal: IProposal): boolean {
     if (!req.user) return false
     if (proposal.studentId === req.user.id) return true
@@ -119,7 +129,8 @@ export class ProposalController {
     if (
       req.user.role === 'faculty' &&
       proposal.submission?.status &&
-      proposal.submission.status !== 'DRAFT'
+      proposal.submission.status !== 'DRAFT' &&
+      this.isAssignedSupervisor(req.user.id, proposal)
     ) {
       return true
     }
@@ -294,9 +305,12 @@ export class ProposalController {
   list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const studentId = this.getStudentId(req)
-      const list = this.isFacultyOrAdmin(req)
-        ? await proposalRepository.findForFaculty()
-        : await proposalRepository.findByStudentId(studentId)
+      const list =
+        req.user?.role === 'admin'
+          ? await proposalRepository.findForFaculty()
+          : req.user?.role === 'faculty'
+          ? await proposalRepository.findForFaculty(req.user.id)
+          : await proposalRepository.findByStudentId(studentId)
 
       res.json({
         success: true,
@@ -1142,6 +1156,16 @@ export class ProposalController {
         res.status(403).json({
           success: false,
           error: { message: 'Forbidden: Cannot review a student draft that has not been submitted.' },
+        })
+        return
+      }
+
+      if (req.user?.role === 'faculty' && !this.isAssignedSupervisor(reviewerId, proposal)) {
+        res.status(403).json({
+          success: false,
+          error: {
+            message: 'Forbidden: Only the assigned faculty supervisor or an administrator can review this proposal.',
+          },
         })
         return
       }

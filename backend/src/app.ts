@@ -13,10 +13,19 @@ import weeklyReportRoutes from './modules/weekly-reports/weeklyReport.routes.js'
 import notificationRoutes from './modules/notifications/notification.routes.js'
 import facultyReviewRoutes from './modules/faculty-review/facultyReview.routes.js'
 import finalLifecycleRoutes from './modules/final-lifecycle/lifecycle.routes.js'
+import teamRoutes from './modules/teams/team.routes.js'
+import registrationRoutes from './modules/registrations/registration.routes.js'
+import workspaceRoutes from './modules/workspace/workspace.routes.js'
+import { authenticate } from './middleware/auth.middleware.js'
 import { errorHandler } from './middleware/error.middleware.js'
 
 export function createApp(): Express {
   const app = express()
+
+  // Trust Render / reverse-proxy X-Forwarded-* headers in production so express-rate-limit identifies client IPs safely
+  if (config.NODE_ENV === 'production') {
+    app.set('trust proxy', 1)
+  }
 
   // Remove Express framework signature header
   app.disable('x-powered-by')
@@ -57,8 +66,8 @@ export function createApp(): Express {
     })
   )
 
-  // Audio uploads on voice endpoints can accept larger base64 payloads; standard JSON endpoints stay bounded at 2MB
-  app.use('/api/ai/voice', express.json({ limit: '25mb' }))
+  // Require authentication before allocating larger JSON payloads for audio transcription; keep all other endpoints at 2MB
+  app.use('/api/ai/voice/transcribe', authenticate, express.json({ limit: '10mb' }))
   app.use(express.json({ limit: '2mb' }))
   app.use(express.urlencoded({ extended: true, limit: '2mb' }))
 
@@ -96,6 +105,13 @@ export function createApp(): Express {
 
   // Mount Academic Project Schedule Manager & Template Initialization routes
   app.use('/api/schedules', scheduleRoutes)
+
+  // Mount Project Team Management & Academic Project Registration Lifecycle routes
+  app.use('/api/teams', teamRoutes)
+  app.use('/api/registrations', registrationRoutes)
+
+  // Mount Milestone 3 Project Management Workspace routes
+  app.use('/api/workspace', workspaceRoutes)
 
   // Mount Student Activity Tracker & Evidence Submission routes
   app.use('/api/activity-submissions', activitySubmissionRoutes)

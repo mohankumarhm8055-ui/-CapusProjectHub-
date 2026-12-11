@@ -1,14 +1,18 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
+import http from 'node:http'
 import { createApp } from '../app.js'
-import { Server } from 'http'
 import { inMemoryEvaluationStore } from '../modules/ai/feature-evaluation/evaluation.model.js'
-import { createAuthenticatedTestUser, type TestAuthSession } from './helpers/testAuth.js'
+import {
+  closeTestServer,
+  createAuthenticatedTestUser,
+  startTestServer,
+  type TestAuthSession,
+} from './helpers/testAuth.js'
 
 describe('AI Feature Evaluation Engine Test Suite (CampusProjectHub)', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const port = 5057
   let student1: TestAuthSession
   let student2: TestAuthSession
 
@@ -24,18 +28,14 @@ describe('AI Feature Evaluation Engine Test Suite (CampusProjectHub)', () => {
       fullName: 'Evaluation Student Bravo',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(port, () => {
-        baseUrl = `http://127.0.0.1:${port}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
     await inMemoryEvaluationStore.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   test('1. POST /api/ai/evaluations - Evaluates CampusProjectHub across 7 dimensions with 4 classifications', async () => {
