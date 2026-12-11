@@ -1,20 +1,21 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
+import http from 'node:http'
 import { createApp } from '../app.js'
-import { Server } from 'http'
 import { seedRepository } from '../modules/repository/repository.seeder.js'
 import { inMemoryProjectStore } from '../modules/repository/project.model.js'
 import { inMemoryAuditLogStore } from '../modules/repository/auditLog.model.js'
 import {
+  closeTestServer,
   createAuthenticatedTestUser,
   enableTestInMemoryFallback,
+  startTestServer,
   type TestAuthSession,
 } from './helpers/testAuth.js'
 
 describe('CampusProjectHub Repository Intelligence Engine Test Suite', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const port = 5056
   let student1: TestAuthSession
   let faculty1: TestAuthSession
   let admin1: TestAuthSession
@@ -39,19 +40,15 @@ describe('CampusProjectHub Repository Intelligence Engine Test Suite', () => {
       fullName: 'Repo Admin',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(port, () => {
-        baseUrl = `http://127.0.0.1:${port}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
     await inMemoryProjectStore.clear()
     await inMemoryAuditLogStore.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   test('1. GET /api/repository/search - Exact title match returns verified benchmark project', async () => {
@@ -228,6 +225,7 @@ describe('CampusProjectHub Repository Intelligence Engine Test Suite', () => {
         academicYear: '2024-2025',
         department: 'Electrical and Electronics Engineering',
         technologies: ['Python', 'MQTT', 'TensorFlow', 'Raspberry Pi'],
+        facultyId: faculty1.id,
         mentorFacultyName: 'Prof. Anitha Kumar',
         teamMembers: [{ fullName: 'Jane Doe', rollNumber: 'EE101', contactEmail: 'jane@college.edu' }],
       }),
@@ -341,6 +339,124 @@ describe('CampusProjectHub Repository Intelligence Engine Test Suite', () => {
       content.includes('improvement') ||
       content.includes('novelty'),
       'AI response should probe for new capability or improvement'
+    )
+  })
+
+  test('10. Authorization Matrix: Cross-guide, unassigned, student, and admin repository access', async () => {
+    const otherFaculty = await createAuthenticatedTestUser({
+      label: 'repo-faculty-2',
+      role: 'faculty',
+      fullName: 'Prof. Other Department',
+    })
+    const otherStudent = await createAuthenticatedTestUser({
+      label: 'repo-student-2',
+      role: 'student',
+      fullName: 'Other Student',
+    })
+
+    // A) Submission assigned to faculty1 (non-DRAFT: SUBMITTED)
+    const assignedDraftRes = await fetch(`${baseUrl}/api/repository/submissions/draft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...student1.headers },
+      body: JSON.stringify({
+        title: 'Assigned Private Repository Draft',
+        abstract: 'Submission bound explicitly to faculty1.',
+        academicYear: '2024-2025',
+        department: 'Computer Science and Engineering',
+        facultyId: faculty1.id,
+        mentorFacultyName: 'Prof. Anitha Kumar',
+      }),
+    })
+    assert.strictEqual(assignedDraftRes.status, 201)
+    const assignedProjId = (await assignedDraftRes.json()).data.id
+
+    // Draft still hidden from otherFaculty and even assigned faculty1 until submitted
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: otherFaculty.headers })).status,
+      403
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: faculty1.headers })).status,
+      403
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: student1.headers })).status,
+      200
+    )
+
+    // Submit so status transitions to SUBMITTED (non-DRAFT)
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/submissions/${assignedProjId}/submit`, {
+        method: 'POST',
+        headers: student1.headers,
+      })).status,
+      200
+    )
+
+    // Assigned guide + admin + owner student can access; unrelated faculty and other student are blocked (403)
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: faculty1.headers })).status,
+      200
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: admin1.headers })).status,
+      200
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: otherFaculty.headers })).status,
+      403
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${assignedProjId}`, { headers: otherStudent.headers })).status,
+      403
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/audit/${assignedProjId}`, { headers: otherFaculty.headers })).status,
+      403
+    )
+
+    // Unrelated faculty cannot review another guide's submission
+    const crossReview = await fetch(`${baseUrl}/api/repository/submissions/${assignedProjId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...otherFaculty.headers },
+      body: JSON.stringify({ decision: 'APPROVE', reviewComments: 'Unauthorized approval' }),
+    })
+    assert.strictEqual(crossReview.status, 403)
+
+    // B) Unassigned submission (legacy/missing facultyId) is also blocked for arbitrary faculty
+    const unassignedDraftRes = await fetch(`${baseUrl}/api/repository/submissions/draft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...student1.headers },
+      body: JSON.stringify({
+        title: 'Unassigned Legacy Submission Draft',
+        abstract: 'No faculty guide ID bound.',
+        academicYear: '2024-2025',
+        department: 'Computer Science and Engineering',
+      }),
+    })
+    const unassignedProjId = (await unassignedDraftRes.json()).data.id
+    await fetch(`${baseUrl}/api/repository/submissions/${unassignedProjId}/submit`, {
+      method: 'POST',
+      headers: student1.headers,
+    })
+
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${unassignedProjId}`, { headers: otherFaculty.headers })).status,
+      403
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/submissions/${unassignedProjId}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...otherFaculty.headers },
+        body: JSON.stringify({ decision: 'REQUEST_CHANGES', reviewComments: 'Not assigned' }),
+      })).status,
+      403
+    )
+
+    // Admin retains explicit access to unassigned submission
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/projects/${unassignedProjId}`, { headers: admin1.headers })).status,
+      200
     )
   })
 })

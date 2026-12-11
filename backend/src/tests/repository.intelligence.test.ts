@@ -1,20 +1,21 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
+import http from 'node:http'
 import { createApp } from '../app.js'
-import { Server } from 'http'
 import { seedRepository } from '../modules/repository/repository.seeder.js'
 import { inMemoryProjectStore } from '../modules/repository/project.model.js'
 import { inMemoryAuditLogStore } from '../modules/repository/auditLog.model.js'
 import {
+  closeTestServer,
   createAuthenticatedTestUser,
   enableTestInMemoryFallback,
+  startTestServer,
   type TestAuthSession,
 } from './helpers/testAuth.js'
 
 describe('TASK 8 — Project Repository Intelligence Comprehensive Test Suite', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const port = 5057
   let adminSession: TestAuthSession
   let facultySession: TestAuthSession
   let studentRahul: TestAuthSession
@@ -45,19 +46,15 @@ describe('TASK 8 — Project Repository Intelligence Comprehensive Test Suite', 
       fullName: 'Stranger Student',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(port, () => {
-        baseUrl = `http://127.0.0.1:${port}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
     await inMemoryProjectStore.clear()
     await inMemoryAuditLogStore.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   test('1. Admin historical project creation with comprehensive metadata', async () => {
@@ -129,6 +126,8 @@ describe('TASK 8 — Project Repository Intelligence Comprehensive Test Suite', 
         academicYear: '2024-2025',
         department: 'Information Science and Engineering',
         technologyStack: ['Solidity', 'TypeScript', 'Next.js', 'Ethers.js'],
+        facultyId: facultySession.id,
+        mentorFacultyName: 'Prof. Meera',
       }),
     })
 

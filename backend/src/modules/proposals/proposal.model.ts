@@ -91,6 +91,11 @@ export interface IReadinessAuditResult {
 export interface IProposal {
   id: string
   studentId: string
+  projectId?: string
+  projectType?: 'MINI_PROJECT' | 'MAJOR_PROJECT'
+  teamId?: string
+  domain?: string
+  expectedOutcomes?: string[]
   projectTitle: string
   documentType: DocumentType
   sourceEvaluationId?: string
@@ -223,6 +228,11 @@ const ProposalSchema = new Schema<IProposalDoc>(
   {
     id: { type: String, unique: true, sparse: true, index: true },
     studentId: { type: String, required: true, index: true },
+    projectId: { type: String, index: true },
+    projectType: { type: String, enum: ['MINI_PROJECT', 'MAJOR_PROJECT'] },
+    teamId: { type: String, index: true },
+    domain: { type: String },
+    expectedOutcomes: [{ type: String }],
     projectTitle: { type: String, required: true, index: true },
     documentType: {
       type: String,
@@ -275,6 +285,19 @@ function mapProposalDoc(doc: any, fallbackId?: string): IProposal {
   } as IProposal
 }
 
+export const LEGACY_PLACEHOLDER_FACULTY_IDS = new Set([
+  'faculty-guide-default',
+  'default',
+  'unassigned',
+  'faculty-user',
+  'Assigned Faculty Guide',
+])
+
+export function isValidAssignedFacultyId(facultyId?: string | null): boolean {
+  const clean = typeof facultyId === 'string' ? facultyId.trim() : ''
+  return clean.length > 0 && !LEGACY_PLACEHOLDER_FACULTY_IDS.has(clean)
+}
+
 // Resilient In-Memory Fallback Store
 class InMemoryProposalStore {
   private proposals: Map<string, IProposal> = new Map()
@@ -289,11 +312,20 @@ class InMemoryProposalStore {
     return JSON.parse(JSON.stringify(items))
   }
 
-  async findForFaculty(): Promise<IProposal[]> {
-    const items = Array.from(this.proposals.values()).filter(
-      (p) => p.submission && p.submission.status !== 'DRAFT'
-    )
+  async findForFaculty(assignedFacultyId?: string): Promise<IProposal[]> {
+    const items = Array.from(this.proposals.values()).filter((p) => {
+      if (!p.submission || p.submission.status === 'DRAFT') return false
+      if (!assignedFacultyId) return true
+      return (
+        isValidAssignedFacultyId(p.submission.facultyId) &&
+        p.submission.facultyId?.trim() === assignedFacultyId
+      )
+    })
     return JSON.parse(JSON.stringify(items))
+  }
+
+  async listAll(): Promise<IProposal[]> {
+    return JSON.parse(JSON.stringify(Array.from(this.proposals.values())))
   }
 
   async save(proposal: IProposal): Promise<IProposal> {
@@ -341,18 +373,34 @@ export const proposalRepository = {
     return inMemoryProposalStore.findByStudentId(studentId)
   },
 
-  async findForFaculty(): Promise<IProposal[]> {
+  async findForFaculty(assignedFacultyId?: string): Promise<IProposal[]> {
     if (isMongoConnected()) {
-      const docs = await MongoProposalModel.find({
+      const query: Record<string, any> = {
         'submission.status': { $ne: 'DRAFT' },
-      })
+      }
+      if (assignedFacultyId) {
+        if (!isValidAssignedFacultyId(assignedFacultyId)) {
+          return []
+        }
+        query['submission.facultyId'] = assignedFacultyId
+      }
+      const docs = await MongoProposalModel.find(query)
         .sort({ updatedAt: -1 })
         .lean()
         .exec()
       return docs.map((doc: any) => mapProposalDoc(doc))
     }
     assertPersistenceAvailable('proposals')
-    return inMemoryProposalStore.findForFaculty()
+    return inMemoryProposalStore.findForFaculty(assignedFacultyId)
+  },
+
+  async listAllForAdmin(): Promise<IProposal[]> {
+    if (isMongoConnected()) {
+      const docs = await MongoProposalModel.find({}).sort({ updatedAt: -1 }).lean().exec()
+      return docs.map((doc: any) => mapProposalDoc(doc))
+    }
+    assertPersistenceAvailable('proposals')
+    return inMemoryProposalStore.listAll()
   },
 
   async save(proposal: IProposal): Promise<IProposal> {

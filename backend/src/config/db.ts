@@ -101,9 +101,10 @@ export async function connectDatabase(uriOverride?: string): Promise<boolean> {
 
   try {
     mongoose.set('strictQuery', true)
+    const timeoutMs = config.NODE_ENV === 'production' ? 10000 : 3000
     await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 3000,
-      connectTimeoutMS: 3000,
+      serverSelectionTimeoutMS: timeoutMs,
+      connectTimeoutMS: timeoutMs,
     })
     isConnectedToMongo = mongoose.connection.readyState === 1
     lastConnectionError = undefined

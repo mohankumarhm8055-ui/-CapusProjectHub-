@@ -44,6 +44,7 @@ export interface ITeamMember {
 }
 
 export interface IFacultyGuide {
+  facultyId?: string
   name: string
   designation?: string
   department?: string
@@ -69,11 +70,28 @@ export interface IChangeRequest {
   notes: string
 }
 
+export type AcademicProjectStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'CHANGES_REQUESTED'
+  | 'APPROVED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'REJECTED'
+
+export type AcademicProjectType = 'MINI_PROJECT' | 'MAJOR_PROJECT'
+
 export interface IProject {
   id: string
   title: string
   slug: string
   abstract: string
+  projectType?: AcademicProjectType
+  domain?: string
+  expectedOutcomes?: string[]
+  proposalId?: string
+  academicStatus?: AcademicProjectStatus
   introduction?: string
   problemStatement: string
   objectives: string[]
@@ -147,6 +165,15 @@ const ProjectSchema = new Schema<ProjectDocument>(
     proposedSolution: { type: String, trim: true },
     scope: { type: String, trim: true },
     category: { type: String, trim: true, index: true },
+    projectType: { type: String, enum: ['MINI_PROJECT', 'MAJOR_PROJECT'], index: true },
+    domain: { type: String, trim: true },
+    expectedOutcomes: [{ type: String, trim: true }],
+    proposalId: { type: String, index: true },
+    academicStatus: {
+      type: String,
+      enum: ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'CHANGES_REQUESTED', 'APPROVED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED'],
+      index: true,
+    },
     features: [{ type: String, trim: true }],
     modules: [
       {
@@ -189,6 +216,7 @@ const ProjectSchema = new Schema<ProjectDocument>(
       },
     ],
     facultyGuide: {
+      facultyId: { type: String, index: true },
       name: { type: String, required: true },
       designation: { type: String },
       department: { type: String },
@@ -295,8 +323,16 @@ class InMemoryProjectStore {
   async create(data: Omit<IProject, 'id' | 'createdAt' | 'updatedAt'>): Promise<IProject> {
     const id = `proj-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
     const now = new Date()
+    const isAlreadyVerifiedPublic =
+      data.sourceType === 'ADMIN_IMPORTED_HISTORICAL' ||
+      data.verificationStatus === 'VERIFIED_HISTORICAL' ||
+      (data.verificationStatus === 'FACULTY_APPROVED' && data.reviewStatus === 'APPROVED')
+    const normalizedData =
+      data.publicationStatus === undefined && !isAlreadyVerifiedPublic
+        ? { ...data, publicationStatus: 'NOT_PUBLISHED' as const }
+        : data
     const proj: IProject = {
-      ...data,
+      ...normalizedData,
       id,
       createdAt: now,
       updatedAt: now,
@@ -355,6 +391,11 @@ export function mapProjectDoc(doc: any): IProject {
     proposedSolution: doc.proposedSolution || doc.solution || doc.proposedSystem,
     scope: doc.scope,
     category: doc.category,
+    projectType: doc.projectType,
+    domain: doc.domain,
+    expectedOutcomes: doc.expectedOutcomes || [],
+    proposalId: doc.proposalId,
+    academicStatus: doc.academicStatus,
     features: doc.features || [],
     modules: doc.modules || [],
     architecture: doc.architecture,
@@ -401,12 +442,20 @@ export function mapProjectDoc(doc: any): IProject {
 
 export const ProjectRepository = {
   async create(data: Omit<IProject, 'id' | 'createdAt' | 'updatedAt'>): Promise<IProject> {
+    const isAlreadyVerifiedPublic =
+      data.sourceType === 'ADMIN_IMPORTED_HISTORICAL' ||
+      data.verificationStatus === 'VERIFIED_HISTORICAL' ||
+      (data.verificationStatus === 'FACULTY_APPROVED' && data.reviewStatus === 'APPROVED')
+    const normalizedData =
+      data.publicationStatus === undefined && !isAlreadyVerifiedPublic
+        ? { ...data, publicationStatus: 'NOT_PUBLISHED' as const }
+        : data
     if (isMongoConnected()) {
-      const doc = await MongoProjectModel.create(data)
+      const doc = await MongoProjectModel.create(normalizedData)
       return mapProjectDoc(doc)
     }
     assertPersistenceAvailable('project repository')
-    return inMemoryProjectStore.create(data)
+    return inMemoryProjectStore.create(normalizedData)
   },
 
   async findById(id: string): Promise<IProject | null> {
@@ -470,6 +519,63 @@ export const ProjectRepository = {
           (p.verificationStatus === 'FACULTY_APPROVED' && p.reviewStatus === 'APPROVED'))
       return verified && (!collegeId || p.collegeId === collegeId)
     })
+  },
+
+  async listSchedulableDrafts(collegeId?: string): Promise<IProject[]> {
+    const isEligible = (p: IProject): boolean => {
+      if (p.sourceType === 'ADMIN_IMPORTED_HISTORICAL') return false
+      if (p.verificationStatus === 'VERIFIED_HISTORICAL') return false
+      if (p.publicationStatus === 'PUBLISHED' || p.publicationStatus === 'ARCHIVED') return false
+      if (
+        p.verificationStatus === 'FACULTY_APPROVED' &&
+        p.reviewStatus === 'APPROVED' &&
+        p.publicationStatus !== 'NOT_PUBLISHED' &&
+        p.publicationStatus !== 'UNPUBLISHED'
+      ) {
+        return false
+      }
+      return true
+    }
+
+    if (isMongoConnected()) {
+      const filter: any = {
+        sourceType: { $ne: 'ADMIN_IMPORTED_HISTORICAL' },
+        verificationStatus: { $ne: 'VERIFIED_HISTORICAL' },
+        publicationStatus: { $nin: ['PUBLISHED', 'ARCHIVED'] },
+      }
+      if (collegeId) filter.collegeId = collegeId
+      const docs = await MongoProjectModel.find(filter).sort({ createdAt: -1 })
+      return docs.map(mapProjectDoc).filter(isEligible)
+    }
+    assertPersistenceAvailable('project repository')
+    return inMemoryProjectStore.find((p) => isEligible(p) && (!collegeId || p.collegeId === collegeId))
+  },
+
+  async listStudentProjects(studentId: string): Promise<IProject[]> {
+    if (isMongoConnected()) {
+      const docs = await MongoProjectModel.find({
+        sourceType: 'STUDENT_SUBMISSION',
+        $or: [{ uploadedBy: studentId }, { 'teamMembers.studentId': studentId }],
+      }).sort({ updatedAt: -1 })
+      return docs.map(mapProjectDoc)
+    }
+    assertPersistenceAvailable('project repository')
+    return inMemoryProjectStore.find(
+      (p) =>
+        p.sourceType === 'STUDENT_SUBMISSION' &&
+        (p.uploadedBy === studentId || p.teamMembers.some((m) => m.studentId === studentId))
+    )
+  },
+
+  async listAllRegistrations(): Promise<IProject[]> {
+    if (isMongoConnected()) {
+      const docs = await MongoProjectModel.find({
+        sourceType: 'STUDENT_SUBMISSION',
+      }).sort({ updatedAt: -1 })
+      return docs.map(mapProjectDoc)
+    }
+    assertPersistenceAvailable('project repository')
+    return inMemoryProjectStore.find((p) => p.sourceType === 'STUDENT_SUBMISSION')
   },
 
   async findByTitleExact(title: string): Promise<IProject | null> {

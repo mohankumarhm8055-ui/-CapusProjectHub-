@@ -8,6 +8,7 @@ export type NotificationCategory =
   | 'SUBMISSION'
   | 'REVIEW'
   | 'SCHEDULE'
+  | 'PUBLICATION'
   | 'MENTORSHIP'
 
 export interface AcademicNotificationItem {

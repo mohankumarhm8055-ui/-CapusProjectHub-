@@ -31,6 +31,7 @@ const CATEGORY_TABS: Array<{ value: NotificationCategory | ''; label: string }> 
   { value: 'SUBMISSION', label: 'Submissions' },
   { value: 'REVIEW', label: 'Reviews' },
   { value: 'SCHEDULE', label: 'Schedule' },
+  { value: 'PUBLICATION', label: 'Publication' },
   { value: 'MENTORSHIP', label: 'Mentorship' },
 ]
 
@@ -46,6 +47,8 @@ function categoryIcon(cat?: NotificationCategory) {
       return <MessageSquare className="w-4 h-4 text-emerald-600 shrink-0" />
     case 'SCHEDULE':
       return <Calendar className="w-4 h-4 text-indigo-600 shrink-0" />
+    case 'PUBLICATION':
+      return <FileCheck className="w-4 h-4 text-teal-600 shrink-0" />
     default:
       return <UserCheck className="w-4 h-4 text-slate-500 shrink-0" />
   }

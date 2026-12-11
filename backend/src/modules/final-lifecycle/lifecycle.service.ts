@@ -758,6 +758,7 @@ export class FinalLifecycleService {
       // Ensure linked Project record stays non-public ('NOT_PUBLISHED') until explicit faculty publish
       await ProjectRepository.update(schedule.projectId, {
         sourceScheduleId: schedule.id,
+        academicStatus: 'COMPLETED',
         publicationStatus: 'NOT_PUBLISHED',
       })
 
@@ -1088,6 +1089,17 @@ export class FinalLifecycleService {
     if (!existingProject) {
       throw httpError(404, 'PROJECT_NOT_FOUND', 'Linked CampusProjectHub project record not found.')
     }
+    if (
+      existingProject.sourceType === 'ADMIN_IMPORTED_HISTORICAL' ||
+      existingProject.verificationStatus === 'VERIFIED_HISTORICAL' ||
+      (existingProject.sourceScheduleId && existingProject.sourceScheduleId !== schedule.id)
+    ) {
+      throw httpError(
+        409,
+        'HISTORICAL_PROJECT_PROTECTED',
+        'Historical or unrelated repository records cannot be overwritten by schedule publication.'
+      )
+    }
 
     const allFiles = [
       ...latestSnap.finalReportFiles,
@@ -1170,6 +1182,7 @@ export class FinalLifecycleService {
         isLeader: m.isLeader === true,
       })),
       facultyGuide: {
+        facultyId: schedule.facultyGuideId,
         name: draft.facultyGuide.name,
         designation: draft.facultyGuide.designation,
         department: draft.facultyGuide.department,

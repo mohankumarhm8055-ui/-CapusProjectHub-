@@ -1,14 +1,18 @@
 import test, { describe, before, after } from 'node:test'
 import assert from 'node:assert'
-import { Server } from 'http'
+import http from 'node:http'
 import { createApp } from '../app.js'
 import { inMemoryProposalStore } from '../modules/proposals/proposal.model.js'
-import { createAuthenticatedTestUser, type TestAuthSession } from './helpers/testAuth.js'
+import {
+  closeTestServer,
+  createAuthenticatedTestUser,
+  startTestServer,
+  type TestAuthSession,
+} from './helpers/testAuth.js'
 
 describe('AI Academic Proposal Generator Test Suite (CampusProjectHub)', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const PORT = 5058
   let student1: TestAuthSession
   let student2: TestAuthSession
 
@@ -25,19 +29,13 @@ describe('AI Academic Proposal Generator Test Suite (CampusProjectHub)', () => {
       fullName: 'Proposal Student Bravo',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(PORT, () => {
-        baseUrl = `http://127.0.0.1:${PORT}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
   })
 
   after(async () => {
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve())
-    })
+    await closeTestServer(server)
   })
 
   test('1. POST /api/proposals/generate - Generates 15-section proposal grounded in CampusProjectHub', async () => {

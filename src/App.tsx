@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import HeroSection from './sections/HeroSection'
 import WhyChooseSection from './sections/WhyChooseSection'
@@ -7,19 +7,27 @@ import AILearningSection from './sections/AILearningSection'
 import TeamCollaborationSection from './sections/TeamCollaborationSection'
 import FinalCTASection from './sections/FinalCTASection'
 import Footer from './components/Footer'
-import { ExploreProjectsPage } from './pages/ExploreProjectsPage'
-import { ProjectDetailsPage } from './pages/ProjectDetailsPage'
-import SignInPage from './pages/SignInPage'
-import SignUpPage from './pages/SignUpPage'
-import AIMentorPage from './pages/AIMentorPage'
-import ProposalEditorPage from './pages/ProposalEditorPage'
-import AcademicSchedulePage from './pages/AcademicSchedulePage'
-import StudentActivityTrackerPage from './pages/StudentActivityTrackerPage'
-import WeeklyReportsPage from './pages/WeeklyReportsPage'
-import NotificationsPage from './pages/NotificationsPage'
-import FacultyReviewPage from './pages/FacultyReviewPage'
-import FinalCompletionPage from './pages/FinalCompletionPage'
 import ProtectedRoute from './components/auth/ProtectedRoute'
+
+const ExploreProjectsPage = lazy(() =>
+  import('./pages/ExploreProjectsPage').then((m) => ({ default: m.ExploreProjectsPage }))
+)
+const ProjectDetailsPage = lazy(() =>
+  import('./pages/ProjectDetailsPage').then((m) => ({ default: m.ProjectDetailsPage }))
+)
+const SignInPage = lazy(() => import('./pages/SignInPage'))
+const SignUpPage = lazy(() => import('./pages/SignUpPage'))
+const AIMentorPage = lazy(() => import('./pages/AIMentorPage'))
+const ProposalEditorPage = lazy(() => import('./pages/ProposalEditorPage'))
+const AcademicSchedulePage = lazy(() => import('./pages/AcademicSchedulePage'))
+const StudentActivityTrackerPage = lazy(() => import('./pages/StudentActivityTrackerPage'))
+const WeeklyReportsPage = lazy(() => import('./pages/WeeklyReportsPage'))
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
+const FacultyReviewPage = lazy(() => import('./pages/FacultyReviewPage'))
+const FinalCompletionPage = lazy(() => import('./pages/FinalCompletionPage'))
+const ProjectRegistrationPage = lazy(() => import('./pages/ProjectRegistrationPage'))
+const AdminPortalPage = lazy(() => import('./pages/AdminPortalPage'))
+const ProjectWorkspacePage = lazy(() => import('./pages/ProjectWorkspacePage'))
 
 // Helper component that scrolls to top whenever route pathname changes
 function ScrollToTop() {
@@ -83,6 +91,13 @@ function AppRoutes() {
   return (
     <>
       <ScrollToTop />
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm font-medium text-slate-600">
+            Loading CampusProjectHub...
+          </div>
+        }
+      >
       <Routes>
         {/* Public Homepage — Focused on platform features and introduction */}
         <Route
@@ -170,6 +185,26 @@ function AppRoutes() {
           }
         />
 
+        {/* Student Project Registration & Team Management (Authenticated) */}
+        <Route
+          path="/project-registration"
+          element={
+            <ProtectedRoute>
+              <ProjectRegistrationPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Institutional Admin Portal (Admin Only) */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute>
+              <AdminPortalPage />
+            </ProtectedRoute>
+          }
+        />
+
         {/* Academic Notification Centre (Authenticated) */}
         <Route
           path="/notifications"
@@ -231,6 +266,22 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/workspace"
+          element={
+            <ProtectedRoute>
+              <ProjectWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/workspace/:projectId"
+          element={
+            <ProtectedRoute>
+              <ProjectWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
 
         {/* Dedicated Explore Projects Platform */}
         <Route
@@ -272,6 +323,7 @@ function AppRoutes() {
           }
         />
       </Routes>
+      </Suspense>
     </>
   )
 }

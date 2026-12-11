@@ -12,6 +12,8 @@ export interface CreateSubmissionDraftDTO {
   technologyStack?: string[]
   objectives?: string[]
   features?: string[]
+  facultyId?: string
+  facultyGuideName?: string
 }
 
 export class RepositorySubmissionService {
@@ -20,6 +22,13 @@ export class RepositorySubmissionService {
    */
   async createDraft(studentId: string, data: CreateSubmissionDraftDTO): Promise<IProject> {
     const slug = data.title.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-')
+
+    const cleanFacultyId =
+      typeof data.facultyId === 'string' &&
+      data.facultyId.trim().length > 0 &&
+      !['faculty-guide-default', 'default', 'unassigned', 'faculty-user'].includes(data.facultyId.trim())
+        ? data.facultyId.trim()
+        : undefined
 
     const project = await ProjectRepository.create({
       title: data.title,
@@ -35,12 +44,16 @@ export class RepositorySubmissionService {
       department: data.department,
       collegeId: data.collegeId || 'rvce-main',
       teamMembers: [{ name: 'Student Submitter', role: 'Team Lead', isLeader: true }],
-      facultyGuide: { name: 'Assigned Faculty Guide' },
+      facultyGuide: {
+        ...(cleanFacultyId ? { facultyId: cleanFacultyId } : {}),
+        name: data.facultyGuideName?.trim() || 'Assigned Faculty Guide',
+      },
       screenshots: [],
       reportDocuments: [],
       sourceType: 'STUDENT_SUBMISSION',
       reviewStatus: 'DRAFT',
       verificationStatus: 'PENDING_VERIFICATION',
+      publicationStatus: 'NOT_PUBLISHED',
       uploadedBy: studentId,
     })
 

@@ -37,6 +37,12 @@ import {
   type ReviewDashboardBucket,
   type SubmissionReviewDetailResponse,
 } from '../services/facultyReviewApiService'
+import {
+  lifecycleApiService,
+  type FacultyGuideDirectoryItem,
+  type RegistrationDetailBundle,
+} from '../services/lifecycleApiService'
+import { scheduleApiService, type ScheduleTemplate } from '../services/scheduleApiService'
 
 const BUCKET_TABS: Array<{ key: 'ALL' | ReviewDashboardBucket; label: string }> = [
   { key: 'ALL', label: 'All Submissions' },
@@ -79,7 +85,19 @@ export const FacultyReviewPage: React.FC = () => {
 
   const [dashboard, setDashboard] = useState<FacultyReviewDashboardResponse | null>(null)
   const [detail, setDetail] = useState<SubmissionReviewDetailResponse | null>(null)
-  const [activeView, setActiveView] = useState<'SUBMISSIONS' | 'WEEKLY_REPORTS'>('SUBMISSIONS')
+  const [activeView, setActiveView] = useState<'SUBMISSIONS' | 'WEEKLY_REPORTS' | 'PROPOSALS'>('SUBMISSIONS')
+
+  // Proposals & Registrations State
+  const [proposals, setProposals] = useState<RegistrationDetailBundle[]>([])
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null)
+  const [proposalTypeFilter, setProposalTypeFilter] = useState('')
+  const [proposalStatusFilter, setProposalStatusFilter] = useState('')
+  const [proposalComment, setProposalComment] = useState('')
+  const [guides, setGuides] = useState<FacultyGuideDirectoryItem[]>([])
+  const [reassignGuideId, setReassignGuideId] = useState('')
+  const [templates, setTemplates] = useState<ScheduleTemplate[]>([])
+  const [initTemplateId, setInitTemplateId] = useState('')
+  const [initStartDate, setInitStartDate] = useState(() => new Date().toISOString().slice(0, 10))
 
   // Dashboard Filters
   const [statusFilter, setStatusFilter] = useState<'ALL' | ReviewDashboardBucket>('ALL')
@@ -128,14 +146,29 @@ export const FacultyReviewPage: React.FC = () => {
         }
       } else {
         setDetail(null)
-        const res = await facultyReviewApiService.getDashboard({
-          scheduleId: projectFilter || undefined,
-          activityId: activityFilter || undefined,
-          status: statusFilter,
-          submissionDate: dateFilter || undefined,
-          teamSearch: teamSearch || undefined,
-        })
+        const [res, propList, guideList, tplList] = await Promise.all([
+          facultyReviewApiService.getDashboard({
+            scheduleId: projectFilter || undefined,
+            activityId: activityFilter || undefined,
+            status: statusFilter,
+            submissionDate: dateFilter || undefined,
+            teamSearch: teamSearch || undefined,
+          }),
+          lifecycleApiService.listFacultyRegistrations({
+            projectType: proposalTypeFilter || undefined,
+            status: proposalStatusFilter || undefined,
+          }),
+          lifecycleApiService.listGuides(),
+          scheduleApiService.listTemplates().catch(() => [] as ScheduleTemplate[]),
+        ])
         setDashboard(res)
+        setProposals(propList)
+        setGuides(guideList)
+        setTemplates(tplList)
+        if (tplList.length > 0 && !initTemplateId) setInitTemplateId(tplList[0].id)
+        if (propList.length > 0 && !selectedProposalId) {
+          setSelectedProposalId(propList[0].project.id)
+        }
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to load faculty review workspace.')
@@ -146,7 +179,80 @@ export const FacultyReviewPage: React.FC = () => {
 
   useEffect(() => {
     loadData()
-  }, [submissionId, statusFilter, projectFilter, activityFilter, dateFilter])
+  }, [submissionId, statusFilter, projectFilter, activityFilter, dateFilter, proposalTypeFilter, proposalStatusFilter])
+
+  const handleProposalReview = async (
+    projId: string,
+    decision: 'UNDER_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED'
+  ) => {
+    if (!proposalComment.trim()) {
+      setErrorMsg('Provide review comments before submitting a proposal decision.')
+      return
+    }
+    setIsSaving(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+    try {
+      await lifecycleApiService.reviewRegistration(projId, {
+        decision,
+        comments: proposalComment.trim(),
+      })
+      setProposalComment('')
+      setSuccessMsg(`Proposal decision (${decision.replace(/_/g, ' ')}) recorded.`)
+      await loadData()
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to submit proposal decision.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleReassignProposalGuide = async (projId: string) => {
+    if (!reassignGuideId) return
+    setIsSaving(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+    try {
+      await lifecycleApiService.assignGuide(projId, {
+        facultyGuideId: reassignGuideId,
+        reason: 'Faculty guide reassignment from Faculty Review workspace.',
+      })
+      setReassignGuideId('')
+      setSuccessMsg('Faculty guide updated successfully.')
+      await loadData()
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to reassign guide.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleInitializeScheduleFromApproved = async (projId: string) => {
+    if (!initTemplateId) {
+      setErrorMsg('Select a schedule template first.')
+      return
+    }
+    setIsSaving(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+    try {
+      await lifecycleApiService.initializeApprovedSchedule(projId, {
+        templateId: initTemplateId,
+        calendarConfig: {
+          timezone: 'UTC_DATE_ONLY',
+          projectStartDate: initStartDate,
+          workingDays: [1, 2, 3, 4, 5],
+          holidays: [],
+        },
+      })
+      setSuccessMsg('Official academic schedule initialized and linked to approved project.')
+      await loadData()
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to initialize schedule.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   const handleDecision = async (
     outcome: 'UNDER_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED'
@@ -660,6 +766,18 @@ export const FacultyReviewPage: React.FC = () => {
                   <ClipboardList className="w-3.5 h-3.5" />
                   <span>Weekly Progress Reports ({dashboard?.weeklyWorkspaces.length || 0})</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('PROPOSALS')}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                    activeView === 'PROPOSALS'
+                      ? 'bg-[#6658FF] text-white border-[#6658FF]'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Proposals &amp; Registrations ({proposals.length})</span>
+                </button>
               </div>
 
               {activeView === 'SUBMISSIONS' ? (
@@ -808,7 +926,7 @@ export const FacultyReviewPage: React.FC = () => {
                     )}
                   </div>
                 </>
-              ) : (
+              ) : activeView === 'WEEKLY_REPORTS' ? (
                 /* Integrated Weekly Report Review Directory */
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2">
@@ -843,6 +961,251 @@ export const FacultyReviewPage: React.FC = () => {
                         </div>
                       </div>
                     ))
+                  )}
+                </div>
+              ) : (
+                /* Proposals & Project Registrations Review */
+                <div className="space-y-4">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap gap-3 text-xs">
+                    <select
+                      value={proposalTypeFilter}
+                      onChange={(e) => setProposalTypeFilter(e.target.value)}
+                      className="rounded-xl border border-slate-200 px-3 py-2 bg-white"
+                    >
+                      <option value="">All Project Types</option>
+                      <option value="MINI_PROJECT">Mini-Project</option>
+                      <option value="MAJOR_PROJECT">Major Project</option>
+                    </select>
+                    <select
+                      value={proposalStatusFilter}
+                      onChange={(e) => setProposalStatusFilter(e.target.value)}
+                      className="rounded-xl border border-slate-200 px-3 py-2 bg-white"
+                    >
+                      <option value="">All Proposal Statuses</option>
+                      <option value="SUBMITTED">Submitted</option>
+                      <option value="UNDER_REVIEW">Under Review</option>
+                      <option value="CHANGES_REQUESTED">Changes Requested</option>
+                      <option value="APPROVED">Approved</option>
+                      <option value="IN_PROGRESS">In Progress</option>
+                      <option value="REJECTED">Rejected</option>
+                    </select>
+                  </div>
+
+                  {proposals.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+                      No assigned project proposals match the selected filters.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                      <div className="lg:col-span-5 space-y-3">
+                        {proposals.map((b) => (
+                          <button
+                            key={b.project.id}
+                            type="button"
+                            onClick={() => setSelectedProposalId(b.project.id)}
+                            className={`w-full text-left rounded-2xl border p-4 cursor-pointer transition-all ${
+                              selectedProposalId === b.project.id
+                                ? 'bg-white border-[#6658FF] ring-2 ring-[#6658FF]/20'
+                                : 'bg-white border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-bold mb-1">
+                              <span className="text-[#6658FF] uppercase">
+                                {b.project.projectType === 'MAJOR_PROJECT' ? 'Major Project' : 'Mini Project'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                                {b.project.academicStatus}
+                              </span>
+                            </div>
+                            <p className="text-sm font-bold text-[#0B192C]">{b.project.title}</p>
+                            <p className="text-xs text-slate-500 mt-1">
+                              {b.project.department} · {b.project.teamMembers.length} team member(s)
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="lg:col-span-7">
+                        {(() => {
+                          const active = proposals.find((p) => p.project.id === selectedProposalId) || proposals[0]
+                          return (
+                            <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4 text-xs">
+                              <div>
+                                <p className="text-[11px] font-bold text-[#6658FF] uppercase">
+                                  {active.project.domain || active.project.department} · {active.project.academicYear}
+                                </p>
+                                <h3 className="text-lg font-extrabold text-[#0B192C]">{active.project.title}</h3>
+                                <p className="text-slate-500 mt-0.5">
+                                  Guide: <strong>{active.project.facultyGuide?.name}</strong> · Academic Status:{' '}
+                                  <strong>{active.project.academicStatus}</strong>
+                                </p>
+                              </div>
+
+                              <div className="space-y-2 border-t border-slate-100 pt-3">
+                                <p className="font-bold text-slate-600 uppercase">Problem Statement &amp; Scope</p>
+                                <p className="text-slate-700">{active.project.problemStatement}</p>
+                                {active.project.scope && <p className="text-slate-600">Scope: {active.project.scope}</p>}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <p className="font-bold text-slate-600 uppercase mb-1">Objectives</p>
+                                  <ul className="space-y-1 text-slate-700">
+                                    {active.project.objectives.map((o, idx) => (
+                                      <li key={idx}>• {o}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                                <div>
+                                  <p className="font-bold text-slate-600 uppercase mb-1">Technologies &amp; Team</p>
+                                  <p className="text-slate-700">
+                                    Tech: {active.project.technologyStack.map((t) => t.name).join(', ')}
+                                  </p>
+                                  <p className="text-slate-700 mt-1">
+                                    Team: {active.project.teamMembers.map((m) => m.name).join(', ')}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {active.proposal?.submission?.feedbackHistory &&
+                                active.proposal.submission.feedbackHistory.length > 0 && (
+                                  <div className="space-y-1 border-t border-slate-100 pt-3">
+                                    <p className="font-bold text-slate-600 uppercase">Previous Review Decisions</p>
+                                    {active.proposal.submission.feedbackHistory.map((h, i) => (
+                                      <div key={i} className="rounded-xl bg-slate-50 p-2.5 border border-slate-100">
+                                        <span className="font-bold text-[#0B192C]">{h.status}</span> ·{' '}
+                                        <span className="text-slate-500">{h.facultyName || h.facultyId}</span>
+                                        <p className="text-slate-700 mt-0.5">{h.comments}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                              {['SUBMITTED', 'UNDER_REVIEW', 'CHANGES_REQUESTED'].includes(
+                                active.project.academicStatus || ''
+                              ) && (
+                                <div className="space-y-3 border-t border-slate-100 pt-3">
+                                  <textarea
+                                    rows={2}
+                                    value={proposalComment}
+                                    onChange={(e) => setProposalComment(e.target.value)}
+                                    placeholder="Enter structured review feedback, change requests, or approval notes..."
+                                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                                  />
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={isSaving}
+                                      onClick={() => handleProposalReview(active.project.id, 'UNDER_REVIEW')}
+                                      className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 cursor-pointer"
+                                    >
+                                      Mark Under Review
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSaving}
+                                      onClick={() => handleProposalReview(active.project.id, 'CHANGES_REQUESTED')}
+                                      className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 font-bold border border-amber-300 cursor-pointer"
+                                    >
+                                      Request Changes
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSaving}
+                                      onClick={() => handleProposalReview(active.project.id, 'REJECTED')}
+                                      className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-bold border border-rose-200 cursor-pointer"
+                                    >
+                                      Reject
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSaving}
+                                      onClick={() => handleProposalReview(active.project.id, 'APPROVED')}
+                                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 cursor-pointer"
+                                    >
+                                      Approve Proposal
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Guide Transfer (Current Guide or Admin) */}
+                              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                                <select
+                                  value={reassignGuideId}
+                                  onChange={(e) => setReassignGuideId(e.target.value)}
+                                  className="flex-1 min-w-[180px] rounded-xl border border-slate-200 px-3 py-1.5 bg-white"
+                                >
+                                  <option value="">Reassign Faculty Guide...</option>
+                                  {guides.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                      {g.fullName} ({g.department})
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={isSaving || !reassignGuideId}
+                                  onClick={() => handleReassignProposalGuide(active.project.id)}
+                                  className="px-3 py-1.5 rounded-xl border border-slate-300 font-bold hover:bg-slate-50 cursor-pointer"
+                                >
+                                  Transfer Guide
+                                </button>
+                              </div>
+
+                              {/* Initialize Schedule for Approved Proposal */}
+                              {active.project.academicStatus === 'APPROVED' && !active.schedule && (
+                                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2.5">
+                                  <p className="font-extrabold text-emerald-900">
+                                    Approved — Ready for Academic Schedule Initialization
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <select
+                                      value={initTemplateId}
+                                      onChange={(e) => setInitTemplateId(e.target.value)}
+                                      className="flex-1 min-w-[180px] rounded-xl border border-emerald-200 bg-white px-3 py-1.5"
+                                    >
+                                      {templates.map((t) => (
+                                        <option key={t.id} value={t.id}>
+                                          {t.name} ({t.targetDurationWeeks}w)
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="date"
+                                      value={initStartDate}
+                                      onChange={(e) => setInitStartDate(e.target.value)}
+                                      className="rounded-xl border border-emerald-200 bg-white px-3 py-1.5"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={isSaving || !initTemplateId}
+                                      onClick={() => handleInitializeScheduleFromApproved(active.project.id)}
+                                      className="px-4 py-1.5 rounded-xl bg-[#0B192C] text-white font-bold hover:bg-slate-800 cursor-pointer"
+                                    >
+                                      Initialize Schedule
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                              {active.schedule && (
+                                <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+                                  <span className="font-bold text-slate-700">
+                                    Schedule Linked ({active.schedule.status})
+                                  </span>
+                                  <Link
+                                    to="/academic-schedule"
+                                    className="font-bold text-[#6658FF] hover:underline"
+                                  >
+                                    Open Schedule Manager &rarr;
+                                  </Link>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })()}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}

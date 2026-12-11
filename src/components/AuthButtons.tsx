@@ -174,6 +174,38 @@ export const AuthButtons: React.FC<AuthButtonsProps> = ({
                 </span>
               </Link>
 
+              <Link
+                to="/project-registration"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50 hover:text-[#6658FF] transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#6658FF]" />
+                <span>Project Registration &amp; Teams</span>
+              </Link>
+
+              <Link
+                to="/workspace"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50 hover:text-[#6658FF] transition-colors"
+              >
+                <Award className="w-4 h-4 text-[#6658FF]" />
+                <span>Project Workspace</span>
+              </Link>
+
+              {user.role === 'admin' && (
+                <Link
+                  to="/admin"
+                  role="menuitem"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-50 hover:text-[#6658FF] transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                  <span>Admin Portal</span>
+                </Link>
+              )}
+
               {(user.role === 'faculty' || user.role === 'admin') && (
                 <Link
                   to="/faculty-review"

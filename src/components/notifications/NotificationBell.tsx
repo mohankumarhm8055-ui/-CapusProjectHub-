@@ -30,6 +30,8 @@ function renderCategoryIcon(category?: NotificationCategory) {
       return <MessageSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
     case 'SCHEDULE':
       return <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+    case 'PUBLICATION':
+      return <FileCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
     default:
       return <UserCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
   }
@@ -148,7 +150,7 @@ export const NotificationBell: React.FC = () => {
       {open && !user && (
         <div
           role="menu"
-          className="fixed inset-x-4 top-[76px] sm:fixed sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-72 rounded-2xl bg-white border border-slate-200 shadow-xl z-50 overflow-hidden p-4 space-y-3"
+          className="absolute right-0 mt-2 w-64 sm:w-72 rounded-2xl bg-white border border-slate-200 shadow-xl z-50 overflow-hidden p-4 space-y-3"
         >
           <div>
             <p className="text-xs font-bold text-[#0B192C]">Academic Notifications</p>
@@ -169,7 +171,7 @@ export const NotificationBell: React.FC = () => {
       {open && user && (
         <div
           role="menu"
-          className="fixed inset-x-4 top-[76px] sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-xl z-50 overflow-hidden"
+          className="absolute right-0 mt-2 w-[264px] sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-xl z-50 overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
             <span className="text-xs font-bold text-[#0B192C]">

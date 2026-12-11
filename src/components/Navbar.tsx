@@ -87,10 +87,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     { label: 'Home', to: '/' },
     { label: 'Explore Projects', to: '/explore-projects' },
     { label: 'AI Mentor', to: '/ai-mentor' },
+    { label: 'Projects', to: '/project-registration' },
+    { label: 'Workspace', to: '/workspace' },
     { label: 'Schedule', to: '/academic-schedule' },
     { label: 'Activities', to: '/activity-tracker' },
     { label: 'Weekly', to: '/weekly-reports' },
     ...(isFacultyOrAdmin ? [{ label: 'Review', to: '/faculty-review' }] : []),
+    ...(currentUser?.role === 'admin' ? [{ label: 'Admin', to: '/admin' }] : []),
     {
       label: 'Final',
       to: isFacultyOrAdmin ? '/faculty-final-review' : '/final-completion',

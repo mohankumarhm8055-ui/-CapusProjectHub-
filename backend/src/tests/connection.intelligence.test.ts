@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
+import http from 'node:http'
 import { createApp } from '../app.js'
-import { Server } from 'http'
 import {
   inMemoryProfileStore,
   inMemoryConnectionStore,
@@ -11,12 +11,16 @@ import {
 import { intentClassifier } from '../modules/ai/conversational-engine/intent.classifier.js'
 import { conversationalEngine } from '../modules/ai/conversational-engine/conversational.engine.js'
 import { conversationService } from '../modules/ai/conversation.service.js'
-import { createAuthenticatedTestUser, type TestAuthSession } from './helpers/testAuth.js'
+import {
+  closeTestServer,
+  createAuthenticatedTestUser,
+  startTestServer,
+  type TestAuthSession,
+} from './helpers/testAuth.js'
 
 describe('TASK 9 — Senior-Junior Connection Intelligence Test Suite', () => {
-  let server: Server
+  let server: http.Server
   let baseUrl: string
-  const port = 5058
 
   let juniorSam: TestAuthSession
   let seniorAlex: TestAuthSession
@@ -50,13 +54,9 @@ describe('TASK 9 — Senior-Junior Connection Intelligence Test Suite', () => {
       fullName: 'Hacker Imposter',
     })
 
-    const app = createApp()
-    await new Promise<void>((resolve) => {
-      server = app.listen(port, () => {
-        baseUrl = `http://127.0.0.1:${port}`
-        resolve()
-      })
-    })
+    const started = await startTestServer(createApp())
+    server = started.server
+    baseUrl = started.baseUrl
 
     // Configure Alex & Priya mentor profiles via their authenticated /profile/me endpoints
     await fetch(`${baseUrl}/api/connections/profile/me`, {
@@ -89,7 +89,7 @@ describe('TASK 9 — Senior-Junior Connection Intelligence Test Suite', () => {
     inMemoryConnectionStore.clear()
     inMemoryMessageStore.clear()
     inMemoryNotificationStore.clear()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await closeTestServer(server)
   })
 
   test('1. Profile retrieval respects strict default privacy for public view', async () => {
