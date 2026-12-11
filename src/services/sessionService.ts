@@ -75,6 +75,9 @@ export function getApiBaseUrl(): string {
   if (envBase && typeof envBase === 'string') {
     return envBase.replace(/\/$/, '')
   }
+  if (typeof window !== 'undefined' && window.location.hostname === 'cumpusprojecthub.netlify.app') {
+    return 'https://campusprojecthub-backend.onrender.com'
+  }
   if (typeof window !== 'undefined' && window.location.port === '4173') {
     return 'http://127.0.0.1:5000'
   }
