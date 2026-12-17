@@ -1,6 +1,11 @@
 import type { AuthUser } from '../../middleware/auth.middleware.js'
 import type { IFinalScope } from '../ai/feature-evaluation/evaluation.model.js'
-import { toPublicUser, UserRepository } from '../auth/user.model.js'
+import {
+  assertStudentProjectEligibility,
+  getEffectiveApprovalStatus,
+  toPublicUser,
+  UserRepository,
+} from '../auth/user.model.js'
 import { academicNotificationService } from '../notifications/notification.service.js'
 import { proposalEngine } from '../proposals/proposal.engine.js'
 import {
@@ -93,8 +98,13 @@ export class RegistrationService {
   private async resolveFacultyGuide(facultyGuideId?: string) {
     if (!facultyGuideId || !isValidAssignedFacultyId(facultyGuideId)) return null
     const user = await UserRepository.findById(facultyGuideId.trim())
-    if (!user || !user.isActive || (user.role !== 'faculty' && user.role !== 'admin')) {
-      throw httpError(400, 'INVALID_FACULTY_GUIDE', 'Selected faculty guide must be an active faculty or admin account.')
+    if (
+      !user ||
+      !user.isActive ||
+      getEffectiveApprovalStatus(user) !== 'APPROVED' ||
+      (user.role !== 'faculty' && user.role !== 'admin')
+    ) {
+      throw httpError(400, 'INVALID_FACULTY_GUIDE', 'Selected faculty guide must be an active approved faculty or admin account.')
     }
     return user
   }
@@ -160,7 +170,12 @@ export class RegistrationService {
   async listActiveFacultyDirectory() {
     const users = await UserRepository.listAll()
     return users
-      .filter((u) => u.isActive && (u.role === 'faculty' || u.role === 'admin'))
+      .filter(
+        (u) =>
+          u.isActive &&
+          getEffectiveApprovalStatus(u) === 'APPROVED' &&
+          (u.role === 'faculty' || u.role === 'admin')
+      )
       .map((u) => ({
         id: u.id,
         fullName: u.fullName,
@@ -180,6 +195,7 @@ export class RegistrationService {
 
     const guide = await this.resolveFacultyGuide(input.facultyGuideId)
     const studentUser = await UserRepository.findById(actor.id)
+    assertStudentProjectEligibility(studentUser)
     const slug = `${input.title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
@@ -481,6 +497,10 @@ export class RegistrationService {
     }
     if (project.uploadedBy !== actor.id && actor.role !== 'admin') {
       throw httpError(403, 'FORBIDDEN', 'Only the registration owner can submit for review.')
+    }
+    if (actor.role === 'student') {
+      const submitter = await UserRepository.findById(actor.id)
+      assertStudentProjectEligibility(submitter)
     }
 
     const bundle = await this.buildBundle(project)
@@ -1011,7 +1031,7 @@ export class RegistrationService {
       actorName: actor.fullName,
       previousStatus: 'APPROVED',
       newStatus: 'IN_PROGRESS',
-      notes: `Initialized schedule "${schedule.templateName}" (${schedule.id}).`,
+      notes: `Initialized schedule "${schedule.templateName}" (V${schedule.templateVersion}, ${schedule.status}).`,
     })
 
     const ts = Date.now()

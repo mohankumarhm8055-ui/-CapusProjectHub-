@@ -458,5 +458,19 @@ describe('CampusProjectHub Repository Intelligence Engine Test Suite', () => {
       (await fetch(`${baseUrl}/api/repository/projects/${unassignedProjId}`, { headers: admin1.headers })).status,
       200
     )
+
+    // Non-existent project audit lookups must not bypass authorization for non-admins
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/audit/nonexistent-project-id`, { headers: otherStudent.headers })).status,
+      404
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/audit/nonexistent-project-id`, { headers: otherFaculty.headers })).status,
+      404
+    )
+    assert.strictEqual(
+      (await fetch(`${baseUrl}/api/repository/audit/nonexistent-project-id`, { headers: admin1.headers })).status,
+      200
+    )
   })
 })

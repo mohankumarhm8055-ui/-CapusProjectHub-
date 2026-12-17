@@ -49,6 +49,7 @@ export interface IFinalMetadataPayload {
   category?: string
   githubUrl?: string
   demoUrl?: string
+  backendDeploymentUrl?: string
   videoUrl?: string
   documentationUrl?: string
 }
@@ -100,6 +101,7 @@ export interface IPublicationDraft {
   selectedFinalReportFileId?: string
   githubUrl?: string
   demoUrl?: string
+  backendDeploymentUrl?: string
   videoUrl?: string
   documentationUrl?: string
   teamMembers: Array<{

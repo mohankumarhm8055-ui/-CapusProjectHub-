@@ -15,9 +15,12 @@ import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import ExploreProjectCard from '../components/ExploreProjectCard'
 import IdeaSimilarityModal from '../components/ai-mentor/IdeaSimilarityModal'
+import ProjectCompareModal from '../components/ProjectCompareModal'
 import { DEMO_PROJECTS } from '../data/mockProjects'
 import { repositoryService, type RepositoryProject } from '../services/repositoryService'
 import { authService } from '../services/authService'
+import { resolveBackendAssetUrl } from '../services/sessionService'
+import { getAvatarFallback, getProjectCoverFallback } from '../utils/visualFallbacks'
 import type { Project, ProjectDifficulty } from '../types/project'
 
 interface ExploreProjectsPageProps {
@@ -64,6 +67,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
   const [selectedYear, setSelectedYear] = useState<string>('All Years')
   const [selectedSourceType, setSelectedSourceType] = useState<string>('All Sources')
   const [approvedOnly, setApprovedOnly] = useState(false)
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false)
   const [sortBy, setSortBy] = useState<'latest' | 'mostLiked' | 'mostDiscussed'>('latest')
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
 
@@ -76,6 +80,46 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
   const [totalPages, setTotalPages] = useState<number>(1)
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [isIdeaModalOpen, setIsIdeaModalOpen] = useState<boolean>(false)
+  const [compareProjects, setCompareProjects] = useState<Project[]>([])
+  const [compareOpen, setCompareOpen] = useState<boolean>(false)
+
+  const handleToggleCompare = (project: Project) => {
+    setCompareProjects((prev) => {
+      if (prev.some((p) => p.id === project.id)) {
+        return prev.filter((p) => p.id !== project.id)
+      }
+      if (prev.length >= 3) {
+        return [...prev.slice(1), project]
+      }
+      return [...prev, project]
+    })
+  }
+
+  const handleCardBookmark = async (project: Project) => {
+    if (!authService.getCurrentUser()) {
+      if (onSignInClick) onSignInClick()
+      return
+    }
+    if (!isBackendConnected) return
+    try {
+      const summary = await repositoryService.toggleBookmark(project.id)
+      setLiveProjects((prev) =>
+        prev.map((p) =>
+          p.id === project.id
+            ? {
+                ...p,
+                isBookmarked: summary.isBookmarked,
+                bookmarksCount: summary.bookmarksCount,
+                likesCount: summary.likesCount,
+                isLiked: summary.isLiked,
+              }
+            : p
+        )
+      )
+    } catch {
+      // Ignore transient toggle failure cleanly
+    }
+  }
 
   // Fetch from real backend repository
   useEffect(() => {
@@ -98,6 +142,8 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
           page: currentPage,
           limit: 9,
           naturalLanguage: true,
+          sortBy,
+          bookmarkedOnly,
         })
 
         if (!isCancelled) {
@@ -111,11 +157,8 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
         if (!isCancelled) {
           setIsBackendConnected(false)
           setLiveProjects([])
-          const loggedIn = Boolean(authService.getCurrentUser())
           setRepoNotice(
-            !loggedIn
-              ? 'Sign in to search the live verified MongoDB repository. Showing curated sample catalog below.'
-              : err?.message || 'Live repository unavailable. Showing curated sample catalog below.'
+            err?.message || 'Live repository server unreachable. Showing curated offline sample catalog below.'
           )
         }
       } finally {
@@ -135,6 +178,8 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     selectedYear,
     selectedSourceType,
     approvedOnly,
+    bookmarkedOnly,
+    sortBy,
     currentPage,
   ])
 
@@ -151,10 +196,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
         problemStatement: p.problemStatement,
         objectives: p.objectives || [],
         proposedSolution: p.proposedSolution || p.solution || '',
-        coverImage:
-          p.screenshots?.[0]?.url ||
-          'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=800&q=80',
-        screenshots: (p.screenshots || []).map((s, idx) => ({ id: String(idx), url: s.url, caption: s.caption || '' })),
+        coverImage: p.screenshots?.[0]?.url
+          ? resolveBackendAssetUrl(p.screenshots[0].url)
+          : getProjectCoverFallback(p.title, p.category || p.department),
+        screenshots: (p.screenshots || []).map((s, idx) => ({
+          id: String(idx),
+          url: resolveBackendAssetUrl(s.url),
+          caption: s.caption || '',
+        })),
         category: (p.category as any) || p.department || 'Software Engineering',
         department: p.department,
         academicYear: p.academicYear,
@@ -178,7 +227,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
           id: m.studentId || String(idx),
           studentId: m.studentId,
           name: m.name,
-          profileImage: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+          profileImage: getAvatarFallback(m.name),
           role: m.role || 'Contributor',
           department: m.department || p.department,
           semester: p.semester || 'Recorded in Dossier',
@@ -193,7 +242,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
           name: p.facultyGuide?.name || 'Assigned Faculty',
           designation: p.facultyGuide?.designation || 'Faculty Mentor',
           department: p.facultyGuide?.department || p.department,
-          profileImage: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&q=80',
+          profileImage: getAvatarFallback(p.facultyGuide?.name || 'Faculty Guide'),
         },
         approvalStatus:
           p.verificationStatus === 'VERIFIED_HISTORICAL'
@@ -202,7 +251,13 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
             ? 'Faculty Approved'
             : 'Pending Review',
         likesCount: (p as any).likesCount ?? 0,
+        bookmarksCount: (p as any).bookmarksCount ?? 0,
         commentsCount: (p as any).commentsCount ?? 0,
+        isLiked: Boolean((p as any).isLiked),
+        isBookmarked: Boolean((p as any).isBookmarked),
+        githubUrl: p.githubUrl,
+        liveDemoUrl: p.demoUrl,
+        backendDeploymentUrl: p.backendDeploymentUrl,
         createdAt: p.createdAt || '2025-01-01T00:00:00.000Z',
         sourceType: p.sourceType,
         verificationStatus: p.verificationStatus,
@@ -251,6 +306,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     setSelectedYear('All Years')
     setSelectedSourceType('All Sources')
     setApprovedOnly(false)
+    setBookmarkedOnly(false)
     setSortBy('latest')
     setCurrentPage(1)
   }
@@ -261,15 +317,16 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     selectedDepartment !== 'All Departments' ||
     selectedYear !== 'All Years' ||
     selectedSourceType !== 'All Sources' ||
-    approvedOnly
+    approvedOnly ||
+    bookmarkedOnly
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-800 antialiased flex flex-col justify-between selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
+    <div className="min-h-screen bg-[var(--cph-canvas)] text-[var(--cph-text)] antialiased flex flex-col justify-between selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
       <div>
         <Navbar onSignInClick={onSignInClick} onSignUpClick={onSignUpClick} />
 
         {/* Explore Projects Header Hero */}
-        <div className="relative bg-gradient-to-b from-white via-slate-50 to-[#F8FAFC] border-b border-slate-200/80 pt-12 pb-16 sm:py-20 overflow-hidden">
+        <div className="relative bg-gradient-to-b from-white via-slate-50 to-[#F8FAFC] dark:from-zinc-950 dark:via-zinc-950 dark:to-[#09090B] border-b border-slate-200/80 dark:border-zinc-800 pt-12 pb-16 sm:py-20 overflow-hidden">
           <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#6658FF]/5 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
 
@@ -321,13 +378,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
 
         {/* Discovery & Search Controls */}
         <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 -mt-8 relative z-20">
-          <div className="bg-white rounded-3xl p-5 sm:p-7 border border-slate-200/90 shadow-[0_10px_35px_rgba(0,0,0,0.04)] space-y-4">
+          <div className="cph-card rounded-xl p-5 sm:p-6 space-y-4">
             {/* Top Search Bar & Sort Selector */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="relative flex-1">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
                   type="text"
+                  aria-label="Search published projects"
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value)
@@ -485,8 +543,8 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
                   </select>
                 </div>
 
-                {/* Verification Toggle */}
-                <div className="flex flex-col justify-end">
+                {/* Verification & Bookmarked Toggles */}
+                <div className="flex flex-col gap-2 justify-end">
                   <label className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-100 transition-colors">
                     <input
                       type="checkbox"
@@ -502,6 +560,23 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
                       Faculty Approved Only
                     </span>
                   </label>
+
+                  {authService.getCurrentUser() && (
+                    <label className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-100 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={bookmarkedOnly}
+                        onChange={(e) => {
+                          setBookmarkedOnly(e.target.checked)
+                          setCurrentPage(1)
+                        }}
+                        className="rounded text-[#6658FF] focus:ring-[#6658FF] w-4 h-4 cursor-pointer"
+                      />
+                      <span className="font-semibold text-slate-700">
+                        Bookmarked by Me
+                      </span>
+                    </label>
+                  )}
                 </div>
               </div>
             )}
@@ -552,7 +627,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
                 {displayedProjects.map((project, idx) => (
-                  <ExploreProjectCard key={project.id} project={project} index={idx} />
+                  <ExploreProjectCard
+                    key={project.id}
+                    project={project}
+                    index={idx}
+                    isSelectedForCompare={compareProjects.some((c) => c.id === project.id)}
+                    onToggleCompare={handleToggleCompare}
+                    onToggleBookmark={isBackendConnected ? (p) => void handleCardBookmark(p) : undefined}
+                  />
                 ))}
               </div>
 
@@ -608,6 +690,41 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
           )}
         </div>
       </div>
+
+      {/* Floating Project Comparison Bar */}
+      {compareProjects.length > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-3 rounded-2xl bg-[#0B192C] text-white shadow-2xl border border-slate-700 flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold">
+            Selected to compare: {compareProjects.length}/3
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCompareOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-[#6658FF] hover:bg-[#5346E8] text-xs font-bold cursor-pointer"
+            >
+              Compare Side by Side
+            </button>
+            <button
+              type="button"
+              onClick={() => setCompareProjects([])}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {compareOpen && (
+        <ProjectCompareModal
+          projects={compareProjects}
+          onClose={() => setCompareOpen(false)}
+          onRemoveProject={(id) =>
+            setCompareProjects((prev) => prev.filter((p) => p.id !== id))
+          }
+        />
+      )}
 
       {/* AI Idea Similarity Scanner Modal */}
       <IdeaSimilarityModal

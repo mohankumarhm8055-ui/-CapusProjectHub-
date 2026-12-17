@@ -8,8 +8,26 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;0,800;0,900;1,700&family=Plus+Jakarta+Sans:wght@700;800;900&display=swap" rel="stylesheet" />
     <title>CampusProjectHub — Plan Projects. Learn Together. Build Smarter.</title>
+    <script>
+      (function () {
+        try {
+          var key = 'cph_theme_preference';
+          var stored = window.localStorage.getItem(key);
+          var pref = stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+          var prefersDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = pref === 'dark' || (pref === 'system' && prefersDark);
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.dataset.themePreference = pref;
+          root.dataset.theme = isDark ? 'dark' : 'light';
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#DFE6EF] text-slate-800 antialiased overflow-x-hidden selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
+  <body class="bg-[var(--cph-canvas)] text-[var(--cph-text)] antialiased overflow-x-hidden selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

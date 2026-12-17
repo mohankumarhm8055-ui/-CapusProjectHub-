@@ -1,4 +1,4 @@
-import { getApiBaseUrl, getApiHeaders } from './sessionService'
+import { getApiBaseUrl, getApiHeaders, getAuthToken } from './sessionService'
 
 const getBase = () => `${getApiBaseUrl()}/api/repository`
 
@@ -33,9 +33,40 @@ export interface RepositoryProject {
   screenshots?: Array<{ url: string; caption?: string }>
   reportDocuments?: Array<{ title: string; fileUrl: string; fileType?: string; verified?: boolean }>
   demoUrl?: string
+  backendDeploymentUrl?: string
   githubUrl?: string
   documentationUrl?: string
   videoUrl?: string
+  likesCount?: number
+  bookmarksCount?: number
+  commentsCount?: number
+  isLiked?: boolean
+  isBookmarked?: boolean
+  comments?: Array<{
+    id: string
+    projectId: string
+    userId: string
+    userName: string
+    userRole?: string
+    content: string
+    likesCount: number
+    isLiked?: boolean
+    createdAt: string
+    updatedAt?: string
+    replies?: Array<{
+      id: string
+      projectId: string
+      parentCommentId?: string
+      userId: string
+      userName: string
+      userRole?: string
+      content: string
+      likesCount: number
+      isLiked?: boolean
+      createdAt: string
+      updatedAt?: string
+    }>
+  }>
   challenges?: string[]
   learningOutcomes?: string[]
   futureEnhancements?: string[]
@@ -44,6 +75,7 @@ export interface RepositoryProject {
   reviewStatus: 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED'
   workflowStatus?: string
   verificationStatus: 'PENDING_VERIFICATION' | 'VERIFIED_HISTORICAL' | 'FACULTY_APPROVED'
+  publicationStatus?: 'NOT_PUBLISHED' | 'PENDING_VERIFICATION' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED'
   rejectionReason?: string
   createdAt?: string
 }
@@ -102,6 +134,8 @@ class RepositoryService {
     page?: number
     limit?: number
     naturalLanguage?: boolean
+    sortBy?: 'latest' | 'mostLiked' | 'mostDiscussed'
+    bookmarkedOnly?: boolean
   }): Promise<{
     projects: RepositoryProject[]
     totalCount: number
@@ -119,11 +153,27 @@ class RepositoryService {
     if (filters.page) params.append('page', String(filters.page))
     if (filters.limit) params.append('limit', String(filters.limit))
     if (filters.naturalLanguage) params.append('naturalLanguage', 'true')
+    if (filters.sortBy) params.append('sortBy', filters.sortBy)
+    if (filters.bookmarkedOnly) params.append('bookmarkedOnly', 'true')
 
-    const res = await fetch(`${getBase()}/search?${params.toString()}`, {
+    const isAuthed = Boolean(getAuthToken())
+    const endpoint = isAuthed ? `${getBase()}/search` : `${getBase()}/public/search`
+    const res = await fetch(`${endpoint}?${params.toString()}`, {
       headers: this.getHeaders(),
     })
     if (!res.ok) {
+      if (isAuthed && res.status === 401) {
+        const pubRes = await fetch(`${getBase()}/public/search?${params.toString()}`)
+        if (pubRes.ok) {
+          const pubJson = await pubRes.json()
+          return {
+            projects: pubJson.data || [],
+            totalCount: pubJson.totalCount ?? (pubJson.data ? pubJson.data.length : 0),
+            currentPage: pubJson.currentPage ?? 1,
+            totalPages: pubJson.totalPages ?? 1,
+          }
+        }
+      }
       throw new Error(`Failed to search repository projects (${res.status})`)
     }
     const json = await res.json()
@@ -136,10 +186,19 @@ class RepositoryService {
   }
 
   async getProjectById(id: string): Promise<RepositoryProject> {
-    const res = await fetch(`${getBase()}/projects/${id}`, {
+    const isAuthed = Boolean(getAuthToken())
+    const endpoint = isAuthed ? `${getBase()}/projects/${id}` : `${getBase()}/public/projects/${id}`
+    const res = await fetch(endpoint, {
       headers: this.getHeaders(),
     })
     if (!res.ok) {
+      if (isAuthed && res.status === 401) {
+        const pubRes = await fetch(`${getBase()}/public/projects/${id}`)
+        if (pubRes.ok) {
+          const pubJson = await pubRes.json()
+          return pubJson.data
+        }
+      }
       throw new Error(`Project not found or inaccessible (${res.status})`)
     }
     const json = await res.json()
@@ -218,6 +277,134 @@ class RepositoryService {
     })
     const json = await res.json()
     return json
+  }
+
+  async toggleLike(projectId: string): Promise<{
+    likesCount: number
+    bookmarksCount: number
+    commentsCount: number
+    isLiked: boolean
+    isBookmarked: boolean
+  }> {
+    const res = await fetch(`${getBase()}/projects/${projectId}/like`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to update like (${res.status})`)
+    }
+    return json.data
+  }
+
+  async toggleBookmark(projectId: string): Promise<{
+    likesCount: number
+    bookmarksCount: number
+    commentsCount: number
+    isLiked: boolean
+    isBookmarked: boolean
+  }> {
+    const res = await fetch(`${getBase()}/projects/${projectId}/bookmark`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to update bookmark (${res.status})`)
+    }
+    return json.data
+  }
+
+  async addComment(
+    projectId: string,
+    content: string,
+    parentCommentId?: string
+  ): Promise<{
+    likesCount: number
+    bookmarksCount: number
+    commentsCount: number
+    isLiked: boolean
+    isBookmarked: boolean
+    comments: NonNullable<RepositoryProject['comments']>
+  }> {
+    const res = await fetch(`${getBase()}/projects/${projectId}/comments`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ content, parentCommentId }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to post comment (${res.status})`)
+    }
+    return json.data
+  }
+
+  async editComment(
+    projectId: string,
+    commentId: string,
+    content: string
+  ): Promise<{
+    likesCount: number
+    bookmarksCount: number
+    commentsCount: number
+    isLiked: boolean
+    isBookmarked: boolean
+    comments: NonNullable<RepositoryProject['comments']>
+  }> {
+    const res = await fetch(`${getBase()}/projects/${projectId}/comments/${commentId}`, {
+      method: 'PATCH',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ content }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to edit comment (${res.status})`)
+    }
+    return json.data
+  }
+
+  async deleteComment(
+    projectId: string,
+    commentId: string
+  ): Promise<{
+    likesCount: number
+    bookmarksCount: number
+    commentsCount: number
+    isLiked: boolean
+    isBookmarked: boolean
+    comments: NonNullable<RepositoryProject['comments']>
+  }> {
+    const res = await fetch(`${getBase()}/projects/${projectId}/comments/${commentId}`, {
+      method: 'DELETE',
+      headers: this.getHeaders(),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to delete comment (${res.status})`)
+    }
+    return json.data
+  }
+
+  async toggleCommentLike(
+    projectId: string,
+    commentId: string
+  ): Promise<{
+    likesCount: number
+    bookmarksCount: number
+    commentsCount: number
+    isLiked: boolean
+    isBookmarked: boolean
+    comments: NonNullable<RepositoryProject['comments']>
+  }> {
+    const res = await fetch(`${getBase()}/projects/${projectId}/comments/${commentId}/like`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to toggle comment like (${res.status})`)
+    }
+    return json.data
   }
 }
 

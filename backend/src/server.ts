@@ -1,6 +1,8 @@
 import { createApp } from './app.js'
 import { config, validateSecurityConfig } from './config/env.js'
-import { connectDatabase, disconnectDatabase } from './config/db.js'
+import { connectDatabase, disconnectDatabase, isMongoConnected } from './config/db.js'
+import { ensureContinuityIndexes } from './modules/continuity/continuity.model.js'
+import { ensureUserIndexes } from './modules/auth/user.model.js'
 import { seedRepository } from './modules/repository/repository.seeder.js'
 import { seedMentorProfiles } from './modules/connections/connection.model.js'
 import { seedCollegeTemplates } from './modules/proposals/template.model.js'
@@ -13,6 +15,15 @@ async function bootstrap() {
 
   // Connect to Database (or initialize explicit non-production fallback store)
   await connectDatabase()
+
+  // Initialize and explicitly verify continuity unique, partial, and text indexes before serving traffic
+  if (isMongoConnected()) {
+    await ensureUserIndexes()
+    const indexResult = await ensureContinuityIndexes()
+    console.log(
+      `[Database] Continuity indexes verified across ${indexResult.collections.length} collections.`
+    )
+  }
 
   // Seed repository, mentor profiles, and college templates into persistent storage
   await seedRepository()

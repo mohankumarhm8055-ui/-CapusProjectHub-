@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from 'react'
-import { motion } from 'framer-motion'
 import { Sparkles, Square, ArrowDown } from 'lucide-react'
 import type { ChatMessage as ChatMessageType } from '../../types/aiMentor'
 import ChatMessage, { type MessageFeedbackPayload, type StoredFeedbackState } from './ChatMessage'
@@ -10,6 +9,7 @@ interface ChatConversationProps {
   onStopGeneration: () => void
   onSelectFollowUp: (prompt: string) => void
   onRetry?: (message: ChatMessageType) => void
+  onRegenerate?: (message: ChatMessageType) => void
   isOfflineDemo?: boolean
   feedbackByMessageId?: Record<string, StoredFeedbackState>
   onSubmitFeedback?: (messageId: string, payload: MessageFeedbackPayload) => Promise<void> | void
@@ -21,6 +21,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onStopGeneration,
   onSelectFollowUp,
   onRetry,
+  onRegenerate,
   isOfflineDemo = false,
   feedbackByMessageId,
   onSubmitFeedback,
@@ -45,56 +46,59 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }
 
+  const lastMessage = messages[messages.length - 1]
+  const hasStartedStreamingAssistantText =
+    isGenerating && lastMessage?.role === 'assistant' && Boolean(lastMessage.content?.trim())
+
   return (
     <div
       ref={containerRef}
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 max-w-5xl mx-auto w-full relative"
+      className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5 max-w-4xl mx-auto w-full relative"
     >
       {/* Messages Stream */}
-      {messages.map((message) => (
+      {messages.map((message, idx) => (
         <ChatMessage
           key={message.id}
           message={message}
           onSelectFollowUp={onSelectFollowUp}
           onRetry={onRetry}
+          onRegenerate={onRegenerate}
+          isStreaming={isGenerating && idx === messages.length - 1 && message.role === 'assistant'}
           isOfflineDemo={isOfflineDemo}
           savedFeedback={feedbackByMessageId?.[message.id]}
           onSubmitFeedback={onSubmitFeedback}
         />
       ))}
 
-      {/* Mentor Thinking / Generating State */}
-      {isGenerating && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-start gap-3.5 my-6 max-w-3xl"
-        >
-          <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-[#6658FF] to-[#8B5CF6] text-white flex items-center justify-center shrink-0 shadow-md animate-pulse">
-            <Sparkles className="w-4 h-4" />
+      {/* Mentor Thinking / Waiting for first token */}
+      {isGenerating && !hasStartedStreamingAssistantText && (
+        <div className="flex items-start gap-3 my-5 max-w-3xl">
+          <div className="w-8 h-8 rounded-xl bg-slate-900 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-white flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4 text-[#8B80FF] animate-pulse" />
           </div>
 
-          <div className="bg-white border border-slate-200/90 rounded-2xl rounded-tl-xs p-4 shadow-xs flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#6658FF] animate-bounce [animation-delay:-0.3s]" />
-              <span className="w-2 h-2 rounded-full bg-[#8B5CF6] animate-bounce [animation-delay:-0.15s]" />
-              <span className="w-2 h-2 rounded-full bg-[#2563EB] animate-bounce" />
+          <div className="bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl px-4 py-3 flex items-center gap-3">
+            <div className="flex items-center gap-1.5" aria-hidden="true">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#6658FF] animate-bounce [animation-delay:-0.3s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#6658FF]/75 animate-bounce [animation-delay:-0.15s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#6658FF]/50 animate-bounce" />
             </div>
-            <span className="text-xs font-semibold text-slate-700">
-              AI Mentor is analyzing your project requirements...
+            <span className="text-xs font-medium text-slate-600 dark:text-zinc-300">
+              Reviewing context and preparing response...
             </span>
 
             <button
+              type="button"
               onClick={onStopGeneration}
-              className="ml-3 flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+              className="ml-2 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-800/70 transition-colors cursor-pointer"
               title="Stop generating response"
             >
-              <Square className="w-3 h-3 fill-rose-600" />
+              <Square className="w-2.5 h-2.5 fill-current" />
               <span>Stop</span>
             </button>
           </div>
-        </motion.div>
+        </div>
       )}
 
       {/* Anchor for auto scroll */}
@@ -103,8 +107,9 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
       {/* Floating Scroll to Bottom Button */}
       {showScrollBottom && (
         <button
+          type="button"
           onClick={scrollToBottom}
-          className="sticky bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg hover:bg-slate-800 transition-all cursor-pointer"
+          className="sticky bottom-4 mx-auto w-fit z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/95 dark:bg-zinc-100/95 backdrop-blur-sm text-white dark:text-zinc-900 text-xs font-semibold border border-slate-700 dark:border-zinc-300 shadow-lg hover:opacity-95 transition-all cursor-pointer"
         >
           <ArrowDown className="w-3.5 h-3.5" />
           <span>Scroll to latest</span>

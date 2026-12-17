@@ -5,14 +5,14 @@ import { FinalLifecycleController } from './lifecycle.controller.js'
 
 const router = Router()
 
+// Controlled Published Repository Asset Streaming (Publicly accessible ONLY for actively PUBLISHED & approved allowlisted assets)
+router.get('/published-files/:projectId/:fileId', FinalLifecycleController.downloadPublishedAsset)
+
 router.use(authenticate)
 
 // Institutional Final Deliverable Config
 router.get('/config', FinalLifecycleController.getConfig)
 router.put('/config', requireRole('admin'), FinalLifecycleController.updateConfig)
-
-// Controlled Published Repository Asset Streaming (Authorized users viewing PUBLISHED projects)
-router.get('/published-files/:projectId/:fileId', FinalLifecycleController.downloadPublishedAsset)
 
 // Authorized Team / Faculty Private Deliverable Streaming
 router.get('/files/:fileId', FinalLifecycleController.downloadInternalFile)

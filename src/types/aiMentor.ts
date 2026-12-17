@@ -28,7 +28,15 @@ export interface SuggestionCard {
   id: string
   title: string
   description: string
-  iconName: 'Compass' | 'Sparkles' | 'CheckSquare' | 'BookOpen'
+  iconName:
+    | 'Compass'
+    | 'Sparkles'
+    | 'CheckSquare'
+    | 'BookOpen'
+    | 'ShieldAlert'
+    | 'Code2'
+    | 'Activity'
+    | 'ArrowRight'
   category: string
   prompt: string
   badgeText: string

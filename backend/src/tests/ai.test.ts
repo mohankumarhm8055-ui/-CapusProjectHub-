@@ -4,6 +4,8 @@ import http from 'node:http'
 import { createApp } from '../app.js'
 import { inMemoryConversationStore } from '../modules/ai/conversation.model.js'
 import { inMemoryMessageStore } from '../modules/ai/message.model.js'
+import { ProjectRepository, inMemoryProjectStore } from '../modules/repository/project.model.js'
+import { ProjectTaskRepository } from '../modules/workspace/projectTask.model.js'
 import {
   closeTestServer,
   createAuthenticatedTestUser,
@@ -274,6 +276,145 @@ describe('AI Project Mentor Backend API Test Suite', () => {
       assert.strictEqual(result.provider, 'gemini')
     } finally {
       globalThis.fetch = origFetch
+    }
+  })
+
+  test('10. Unlinked progress query honestly discloses missing project workspace without fabrication', async () => {
+    const createRes = await fetch(`${baseUrl}/api/ai/conversations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...student1.headers },
+      body: JSON.stringify({ title: 'Progress Check' }),
+    })
+    assert.strictEqual(createRes.status, 201)
+    const conv = (await createRes.json()).data
+
+    const msgRes = await fetch(`${baseUrl}/api/ai/conversations/${conv.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...student1.headers },
+      body: JSON.stringify({
+        content: 'Review my development progress based on my linked project workspace tasks and milestones.',
+        stream: false,
+      }),
+    })
+    assert.strictEqual(msgRes.status, 200)
+    const msgJson = await msgRes.json()
+    assert.strictEqual(msgJson.success, true)
+    assert.ok(
+      msgJson.data.content.includes('No Active Project Workspace Linked'),
+      'Expected honest disclosure when no project workspace is linked'
+    )
+  })
+
+  test('11. Authorized projectId grounds mentor response and rejects cross-team access with 403', async () => {
+    const project = await ProjectRepository.create({
+      title: 'Smart Campus Energy Monitor',
+      slug: `smart-campus-energy-${Date.now()}`,
+      abstract: 'Real-time lab energy metering dashboard with alert thresholds.',
+      problemStatement: 'Labs leave high-draw equipment idle overnight without telemetry.',
+      objectives: ['Monitor lab power draw', 'Alert faculty admins on threshold breach'],
+      features: ['Live meter ingestion', 'Threshold alerts'],
+      modules: [{ name: 'Telemetry API', description: 'Ingests lab sensor packets' }],
+      technologyStack: [{ name: 'TypeScript' }, { name: 'React' }, { name: 'MongoDB' }],
+      academicYear: '2025-2026',
+      department: 'CSE',
+      collegeId: 'cph-main',
+      teamMembers: [{ studentId: student1.user.id, name: 'Student 101', isLeader: true }],
+      facultyGuide: { name: 'Dr. Ananya Rao', department: 'CSE' },
+      screenshots: [],
+      reportDocuments: [],
+      githubUrl: 'https://github.com/example/campus-energy-monitor',
+      sourceType: 'STUDENT_SUBMISSION',
+      reviewStatus: 'APPROVED',
+      academicStatus: 'IN_PROGRESS',
+      verificationStatus: 'PENDING_VERIFICATION',
+      uploadedBy: student1.user.id,
+    })
+
+    await ProjectTaskRepository.create({
+      projectId: project.id,
+      title: 'Implement MQTT ingestion worker',
+      description: 'Consume broker frames and persist telemetry.',
+      assignedTo: [student1.user.id],
+      createdBy: student1.user.id,
+      priority: 'HIGH',
+      status: 'COMPLETED',
+      dependencies: [],
+      acceptanceCriteria: [],
+      links: [],
+      comments: [],
+    })
+
+    await ProjectTaskRepository.create({
+      projectId: project.id,
+      title: 'Calibrate breaker threshold alerts',
+      description: 'Verify warning trigger on overloaded lab lines.',
+      assignedTo: [student1.user.id],
+      createdBy: student1.user.id,
+      priority: 'CRITICAL',
+      status: 'BLOCKED',
+      blockedReason: 'Waiting on lab hardware meter calibration table',
+      dependencies: [],
+      acceptanceCriteria: [],
+      links: [],
+      comments: [],
+    })
+
+    try {
+      const s1ConvRes = await fetch(`${baseUrl}/api/ai/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student1.headers },
+        body: JSON.stringify({ title: 'Workspace Grounded Check' }),
+      })
+      const s1Conv = (await s1ConvRes.json()).data
+
+      const progressRes = await fetch(`${baseUrl}/api/ai/conversations/${s1Conv.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student1.headers },
+        body: JSON.stringify({
+          content: 'Review my development progress',
+          projectId: project.id,
+          stream: false,
+        }),
+      })
+      assert.strictEqual(progressRes.status, 200)
+      const progressBody = await progressRes.json()
+      assert.ok(progressBody.data.content.includes('Smart Campus Energy Monitor'))
+      assert.ok(progressBody.data.content.includes('50%'))
+
+      const risksRes = await fetch(`${baseUrl}/api/ai/conversations/${s1Conv.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student1.headers },
+        body: JSON.stringify({
+          content: 'Identify project risks',
+          projectId: project.id,
+          stream: false,
+        }),
+      })
+      assert.strictEqual(risksRes.status, 200)
+      const risksBody = await risksRes.json()
+      assert.ok(risksBody.data.content.includes('Calibrate breaker threshold alerts'))
+
+      // Cross-team isolation check: student2 cannot pass student1's projectId
+      const s2ConvRes = await fetch(`${baseUrl}/api/ai/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student2.headers },
+        body: JSON.stringify({ title: 'Unauthorized Probe' }),
+      })
+      const s2Conv = (await s2ConvRes.json()).data
+
+      const forbiddenRes = await fetch(`${baseUrl}/api/ai/conversations/${s2Conv.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student2.headers },
+        body: JSON.stringify({
+          content: 'Review my development progress',
+          projectId: project.id,
+          stream: false,
+        }),
+      })
+      assert.strictEqual(forbiddenRes.status, 403)
+    } finally {
+      await ProjectRepository.delete(project.id)
+      await inMemoryProjectStore.clear()
     }
   })
 })

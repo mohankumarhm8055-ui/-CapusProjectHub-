@@ -31,6 +31,7 @@ const renameConversationSchema = z.object({
 const sendMessageSchema = z.object({
   content: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message exceeds 4000 characters limit'),
   stream: z.boolean().optional().default(true),
+  projectId: z.string().trim().min(1).max(120).optional(),
 })
 
 const updateLearningProfileSchema = z.object({
@@ -279,12 +280,20 @@ export const AIController = {
    */
   async sendMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const ownerId = req.user!.id
+      const actor = req.user!
+      const ownerId = actor.id
       const conversationId = String(req.params.conversationId)
       const parsed = sendMessageSchema.parse(req.body)
 
       // Verify conversation exists and belongs to user
       await conversationService.getConversation(conversationId, ownerId)
+
+      // Pre-validate optional linked project authorization before SSE headers or message persistence
+      const authorizedProjectSnapshot = await aiService.resolveAuthorizedProjectSnapshot(
+        actor,
+        ownerId,
+        parsed.projectId
+      )
 
       const wantsStream = parsed.stream !== false && req.headers.accept?.includes('text/event-stream') !== false
 
@@ -293,7 +302,8 @@ export const AIController = {
         const assistantMessage = await aiService.generateMentorResponse(
           conversationId,
           ownerId,
-          parsed.content
+          parsed.content,
+          { actor, projectId: parsed.projectId, projectSnapshot: authorizedProjectSnapshot }
         )
 
         res.json({
@@ -336,7 +346,8 @@ export const AIController = {
             res.end()
           },
         },
-        abortController.signal
+        abortController.signal,
+        { actor, projectId: parsed.projectId, projectSnapshot: authorizedProjectSnapshot }
       )
     } catch (err) {
       if (res.headersSent) {

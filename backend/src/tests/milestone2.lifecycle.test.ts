@@ -510,4 +510,57 @@ describe('MILESTONE 2 — Complete Academic Project Lifecycle E2E & Security Sui
     assert.equal(afterRollback.payload.data.team.facultyGuideId, faculty2.id)
     assert.equal(afterRollback.payload.data.schedule.facultyGuideId, faculty2.id)
   })
+
+  it('7. Enforces unique active/locked team per project under concurrent creates and permits recreation after disband', async () => {
+    const { MongoProjectTeamModel, ProjectTeamRepository } = await import(
+      '../modules/teams/team.model.js'
+    )
+    await MongoProjectTeamModel.createIndexes()
+
+    const syntheticProjectId = 'proj-concurrent-unique-index-test'
+    const basePayload = {
+      name: 'Concurrent Index Test Team',
+      projectId: syntheticProjectId,
+      ownerId: studentLead.id,
+      facultyGuideId: faculty2.id,
+      facultyGuideName: faculty2.user.fullName,
+      maxMembers: 4,
+      status: 'ACTIVE' as const,
+      members: [
+        {
+          studentId: studentLead.id,
+          fullName: studentLead.user.fullName,
+          email: studentLead.user.email,
+          role: 'LEADER' as const,
+          invitationStatus: 'ACCEPTED' as const,
+          invitedBy: studentLead.id,
+        },
+      ],
+    }
+
+    const results = await Promise.allSettled([
+      ProjectTeamRepository.create(basePayload),
+      ProjectTeamRepository.create({ ...basePayload, name: 'Concurrent Duplicate Team' }),
+    ])
+
+    const fulfilled = results.filter(
+      (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof ProjectTeamRepository.create>>> =>
+        r.status === 'fulfilled'
+    )
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+
+    assert.equal(fulfilled.length, 1)
+    assert.equal(rejected.length, 1)
+    assert.equal((rejected[0].reason as { statusCode?: number }).statusCode, 409)
+    assert.equal((rejected[0].reason as { code?: string }).code, 'TEAM_ALREADY_EXISTS')
+
+    // Disbanding the active team frees the partial unique index for a fresh team on the same project
+    await ProjectTeamRepository.update(fulfilled[0].value.id, { status: 'DISBANDED' })
+    const recreated = await ProjectTeamRepository.create({
+      ...basePayload,
+      name: 'Post-Disband Replacement Team',
+    })
+    assert.equal(recreated.status, 'ACTIVE')
+    assert.equal(recreated.projectId, syntheticProjectId)
+  })
 })

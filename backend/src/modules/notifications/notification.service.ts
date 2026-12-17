@@ -1,5 +1,6 @@
 import type { AuthUser } from '../../middleware/auth.middleware.js'
 import { UserRepository } from '../auth/user.model.js'
+import { ProjectScheduleRepository } from '../schedules/schedule.model.js'
 import type {
   INotification,
   NotificationCategory,
@@ -305,6 +306,94 @@ export class AcademicNotificationService {
         })
       }
       throw err
+    }
+  }
+
+  async broadcastAnnouncement(
+    actor: AuthUser,
+    input: {
+      scheduleId: string
+      title: string
+      message: string
+      category?: NotificationCategory
+    }
+  ): Promise<{ targetedSchedules: number; recipientCount: number; dispatchedCount: number }> {
+    if (actor.role !== 'faculty' && actor.role !== 'admin') {
+      throw httpError(
+        403,
+        'FORBIDDEN',
+        'Only faculty guides or administrators can broadcast project announcements.'
+      )
+    }
+
+    const cleanTitle = input.title.trim()
+    const cleanMessage = input.message.trim()
+    const allPublished = (await ProjectScheduleRepository.listAll()).filter(
+      (s) => s.status === 'PUBLISHED'
+    )
+
+    let targets = allPublished
+    if (input.scheduleId !== 'ALL') {
+      const selected = allPublished.find((s) => s.id === input.scheduleId)
+      if (!selected) {
+        throw httpError(404, 'SCHEDULE_NOT_FOUND', 'Target published project schedule was not found.')
+      }
+      if (
+        actor.role !== 'admin' &&
+        selected.facultyGuideId !== actor.id &&
+        selected.createdByFacultyId !== actor.id
+      ) {
+        throw httpError(
+          403,
+          'FORBIDDEN',
+          'You can only send announcements to project teams supervised by you.'
+        )
+      }
+      targets = [selected]
+    } else if (actor.role !== 'admin') {
+      targets = allPublished.filter(
+        (s) => s.facultyGuideId === actor.id || s.createdByFacultyId === actor.id
+      )
+    }
+
+    if (targets.length === 0) {
+      return { targetedSchedules: 0, recipientCount: 0, dispatchedCount: 0 }
+    }
+
+    let recipientCount = 0
+    let dispatchedCount = 0
+    const senderName = actor.fullName || (actor.role === 'admin' ? 'Administrator' : 'Faculty Guide')
+    const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+
+    for (const schedule of targets) {
+      for (const studentId of schedule.assignedStudentIds) {
+        recipientCount++
+        const res = await this.dispatchAcademicNotification({
+          recipientId: studentId,
+          type: 'SCHEDULE_ANNOUNCEMENT',
+          category: input.category || 'SCHEDULE',
+          title: `${cleanTitle} (${schedule.projectTitle})`,
+          message: `${senderName}: ${cleanMessage}`,
+          actionUrl: `/workspace/${schedule.projectId}`,
+          scheduleId: schedule.id,
+          projectId: schedule.projectId,
+          projectTitle: schedule.projectTitle,
+          deduplicationKey: `bcast:${batchId}:${schedule.id}:${studentId}`,
+          entityType: 'SCHEDULE',
+          entityId: schedule.id,
+          data: {
+            senderId: actor.id,
+            senderName,
+          },
+        }).catch(() => ({ dispatched: false }))
+        if (res.dispatched) dispatchedCount++
+      }
+    }
+
+    return {
+      targetedSchedules: targets.length,
+      recipientCount,
+      dispatchedCount,
     }
   }
 }

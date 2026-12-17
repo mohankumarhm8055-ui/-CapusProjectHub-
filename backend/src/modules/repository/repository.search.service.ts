@@ -65,6 +65,8 @@ export interface SearchFilters {
   page?: number
   limit?: number
   naturalLanguage?: boolean
+  sortBy?: 'latest' | 'mostLiked' | 'mostDiscussed'
+  bookmarkedByUserId?: string
 }
 
 export interface PaginatedProjectsResult {
@@ -306,6 +308,12 @@ export class RepositorySearchService {
         }
       }
 
+      if (filters.bookmarkedByUserId) {
+        if (!(p.bookmarkedBy || []).includes(filters.bookmarkedByUserId)) {
+          return false
+        }
+      }
+
       if (rawQuery.length > 0) {
         const q = rawQuery.toLowerCase()
         const inTitle = p.title.toLowerCase().includes(q)
@@ -376,12 +384,23 @@ export class RepositorySearchService {
       return true
     })
 
+    const countComments = (proj: IProject): number =>
+      (proj.comments || []).reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0)
+
     const ranked = matched.sort((a, b) => {
-      if (!rawQuery) return 0
-      const q = rawQuery.toLowerCase()
-      const aTitleMatch = a.title.toLowerCase().includes(q) ? 10 : 0
-      const bTitleMatch = b.title.toLowerCase().includes(q) ? 10 : 0
-      return bTitleMatch - aTitleMatch
+      if (rawQuery) {
+        const q = rawQuery.toLowerCase()
+        const aTitleMatch = a.title.toLowerCase().includes(q) ? 10 : 0
+        const bTitleMatch = b.title.toLowerCase().includes(q) ? 10 : 0
+        if (bTitleMatch !== aTitleMatch) return bTitleMatch - aTitleMatch
+      }
+      if (filters.sortBy === 'mostLiked') {
+        return (b.likedBy?.length || 0) - (a.likedBy?.length || 0)
+      }
+      if (filters.sortBy === 'mostDiscussed') {
+        return countComments(b) - countComments(a)
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
     })
 
     const page = Math.max(1, filters.page || 1)

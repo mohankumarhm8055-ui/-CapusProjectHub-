@@ -7,7 +7,8 @@ const router = Router()
 // All connection routes require authentication
 router.use(authenticate)
 
-// 1. Profile Management
+// 1. Profile & Mentor Directory Management
+router.get('/mentors', (req, res, next) => connectionController.listMentors(req, res, next))
 router.get('/profile/me', (req, res, next) => connectionController.getMyProfile(req, res, next))
 router.patch('/profile/me', (req, res, next) => connectionController.updateMyProfile(req, res, next))
 router.get('/profile/:studentId', (req, res, next) => connectionController.getPublicProfile(req, res, next))

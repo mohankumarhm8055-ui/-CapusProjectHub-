@@ -79,6 +79,7 @@ export interface FinalMetadataPayload {
   category?: string
   githubUrl?: string
   demoUrl?: string
+  backendDeploymentUrl?: string
   videoUrl?: string
   documentationUrl?: string
 }
@@ -130,6 +131,7 @@ export interface PublicationDraftPayload {
   selectedFinalReportFileId?: string
   githubUrl?: string
   demoUrl?: string
+  backendDeploymentUrl?: string
   videoUrl?: string
   documentationUrl?: string
   teamMembers: Array<{
@@ -259,6 +261,19 @@ export interface LifecycleProjectDetailResponse {
     title: string
     publicationStatus: string
     publishedAt?: string
+    abstract?: string
+    problemStatement?: string
+    objectives?: string[]
+    proposedSolution?: string
+    modules?: Array<{ name: string; description: string }>
+    technologyStack?: Array<{ name: string; category?: string }>
+    expectedOutcomes?: string[]
+    learningOutcomes?: string[]
+    category?: string
+    githubUrl?: string
+    demoUrl?: string
+    backendDeploymentUrl?: string
+    documentationUrl?: string
   } | null
   deliverableConfig: FinalDeliverableConfig
   lifecycle: FinalProjectLifecycleRecord

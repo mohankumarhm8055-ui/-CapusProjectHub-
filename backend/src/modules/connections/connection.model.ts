@@ -145,6 +145,7 @@ const NotificationSchema = new Schema<NotificationDocument>(
         'FINAL_COMPLETION_APPROVED',
         'PUBLICATION_DRAFT_READY',
         'PROJECT_PUBLISHED',
+        'SCHEDULE_ANNOUNCEMENT',
       ],
       required: true,
     },

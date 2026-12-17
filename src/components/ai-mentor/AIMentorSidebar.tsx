@@ -10,7 +10,6 @@ import {
   Edit2,
   Trash2,
   X,
-  Sparkles,
   ChevronLeft,
   GraduationCap,
   AlertTriangle,
@@ -57,7 +56,6 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
   const [renameValue, setRenameValue] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  // Filter conversations by title or any loaded message content (helps students relocate prior replies)
   const trimmedSearch = searchQuery.toLowerCase().trim()
   const filteredConversations = conversations.filter((c) => {
     if (!trimmedSearch) return true
@@ -100,34 +98,29 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
       {isOpenMobile && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs md:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] md:hidden"
           aria-hidden="true"
         />
       )}
 
-      {/* Sidebar Container */}
+      {/* Sidebar Container (Theme-aware Light & Dark) */}
       <aside
-        className={`fixed md:static inset-y-0 left-0 z-50 flex flex-col bg-[#0F172A] text-slate-200 border-r border-slate-800 transition-all duration-300 ease-in-out ${
+        aria-label="Conversation History Sidebar"
+        className={`fixed md:static inset-y-0 left-0 z-50 flex flex-col bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-200 border-r border-slate-200 dark:border-zinc-800 transition-all duration-200 ease-out shrink-0 ${
           isOpenMobile
-            ? 'translate-x-0 w-80 shadow-2xl'
+            ? 'translate-x-0 w-72 shadow-2xl'
             : '-translate-x-full md:translate-x-0'
-        } ${isCollapsedDesktop ? 'md:w-20' : 'md:w-80'}`}
+        } ${isCollapsedDesktop ? 'md:w-16' : 'md:w-72'}`}
       >
         {/* Top Header / Branding */}
-        <div className="p-4 border-b border-slate-800/80 flex items-center justify-between">
+        <div className="h-14 px-3.5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0">
           {!isCollapsedDesktop ? (
-            <div className="flex items-center gap-2.5">
-              <Link to="/" className="flex items-center gap-2 group">
-                <BrandLogo inverted={true} />
-              </Link>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#6658FF]/20 text-[#8B5CF6] border border-[#6658FF]/30">
-                <Sparkles className="w-2.5 h-2.5" />
-                AI Mentor
-              </span>
-            </div>
+            <Link to="/" className="flex items-center min-w-0">
+              <BrandLogo iconSize="sm" />
+            </Link>
           ) : (
             <div className="mx-auto">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#6658FF] to-[#8B5CF6] flex items-center justify-center text-white font-bold text-sm shadow-md">
+              <div className="w-8 h-8 rounded-lg border border-[#6658FF]/35 bg-[#6658FF]/10 flex items-center justify-center font-mono font-semibold text-xs text-[#5B4DF5] dark:text-[#9D95FF]">
                 AI
               </div>
             </div>
@@ -135,10 +128,11 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
 
           {/* Desktop Collapse Toggle */}
           <button
+            type="button"
             onClick={onToggleCollapseDesktop}
-            className="hidden md:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="hidden md:flex p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             title={isCollapsedDesktop ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-label="Toggle sidebar collapse"
+            aria-label={isCollapsedDesktop ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             <ChevronLeft
               className={`w-4 h-4 transition-transform duration-200 ${
@@ -149,8 +143,9 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
 
           {/* Mobile Close Button */}
           <button
+            type="button"
             onClick={onCloseMobile}
-            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="md:hidden p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             aria-label="Close sidebar"
           >
             <X className="w-5 h-5" />
@@ -160,42 +155,43 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
         {/* Primary Action: New Conversation */}
         <div className="p-3">
           <button
+            type="button"
             onClick={() => {
               onNewConversation()
               onCloseMobile()
             }}
-            className={`w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-[#6658FF] to-[#7C3AED] hover:from-[#5546FF] hover:to-[#6D28D9] transition-all shadow-md hover:shadow-indigo-500/20 cursor-pointer active:scale-[0.98] ${
-              isCollapsedDesktop ? 'p-2.5' : ''
+            className={`w-full flex items-center justify-center gap-2 rounded-lg font-semibold text-xs text-white bg-[#6658FF] hover:bg-[#5546ef] transition-colors cursor-pointer ${
+              isCollapsedDesktop ? 'p-2.5' : 'px-3.5 py-2.5'
             }`}
             title="Start New Conversation"
           >
             <Plus className="w-4 h-4 shrink-0" />
-            {!isCollapsedDesktop && <span>New Conversation</span>}
+            {!isCollapsedDesktop && <span>New Consultation</span>}
           </button>
         </div>
 
-        {/* Search Bar (Hidden when collapsed on desktop) */}
+        {/* Search Bar */}
         {!isCollapsedDesktop && (
           <div className="px-3 pb-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
               <input
                 type="text"
                 aria-label="Search conversations or previous loaded replies"
-                placeholder="Search conversations or replies..."
+                placeholder="Search history..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape' && searchQuery) setSearchQuery('')
                 }}
-                className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-slate-900 border border-slate-800 text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-[#6658FF] focus:ring-1 focus:ring-[#6658FF] transition-all"
+                className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#6658FF] focus:ring-1 focus:ring-[#6658FF] transition-colors"
               />
               {searchQuery && (
                 <button
                   type="button"
                   aria-label="Clear search query"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#6658FF] rounded"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 rounded cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -205,15 +201,15 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
         )}
 
         {/* Categorized Conversation History List */}
-        <div className="flex-1 overflow-y-auto px-2 space-y-4 py-2 scrollbar-thin scrollbar-thumb-slate-800">
+        <div className="flex-1 overflow-y-auto px-2 space-y-4 py-2">
           {groups.map((group) => {
             const groupConvs = filteredConversations.filter((c) => c.group === group)
             if (groupConvs.length === 0) return null
 
             return (
-              <div key={group} className="space-y-1">
+              <div key={group} className="space-y-0.5">
                 {!isCollapsedDesktop && (
-                  <div className="px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase text-slate-400">
+                  <div className="px-2.5 py-1 text-[10px] font-semibold tracking-wider uppercase text-slate-400 dark:text-zinc-500">
                     {group}
                   </div>
                 )}
@@ -241,16 +237,18 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
                           setActiveMenuId(null)
                         }
                       }}
-                      className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF] ${
+                      className={`group relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF] ${
                         isActive
-                          ? 'bg-[#6658FF]/15 text-white border border-[#6658FF]/40'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-850/80'
+                          ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white border border-slate-200 dark:border-zinc-700 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/60 dark:hover:bg-zinc-900/70'
                       }`}
                       title={conv.title}
                     >
                       <MessageSquare
                         className={`w-3.5 h-3.5 shrink-0 transition-colors ${
-                          isActive ? 'text-[#8B5CF6]' : 'text-slate-500 group-hover:text-slate-300'
+                          isActive
+                            ? 'text-[#6658FF] dark:text-indigo-400'
+                            : 'text-slate-400 dark:text-zinc-500 group-hover:text-slate-600 dark:group-hover:text-zinc-300'
                         }`}
                       />
 
@@ -260,7 +258,7 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
                             <p className="truncate text-xs font-medium leading-snug">
                               {conv.title}
                             </p>
-                            <span className="text-[10px] text-slate-400 block truncate">
+                            <span className="text-[10px] text-slate-400 dark:text-zinc-500 block truncate">
                               {conv.updatedAt}
                             </span>
                           </div>
@@ -276,8 +274,10 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
                                 e.stopPropagation()
                                 setActiveMenuId(isMenuOpen ? null : conv.id)
                               }}
-                              className={`p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF] ${
-                                isMenuOpen ? 'opacity-100 bg-slate-800' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                              className={`p-1 rounded-md text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-slate-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF] ${
+                                isMenuOpen
+                                  ? 'opacity-100 bg-slate-200/70 dark:bg-zinc-800'
+                                  : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
                               }`}
                               title="Conversation options"
                             >
@@ -288,22 +288,22 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
                             {isMenuOpen && (
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                className="absolute right-0 mt-1 w-36 rounded-lg bg-slate-900 border border-slate-700 shadow-xl py-1 z-30 animate-in fade-in zoom-in-95 duration-100 text-xs"
+                                className="absolute right-0 mt-1 w-36 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 shadow-lg py-1 z-30 text-xs"
                               >
                                 <button
                                   type="button"
                                   onClick={(e) => handleStartRename(conv, e)}
-                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-slate-300 hover:text-white hover:bg-slate-800 text-left transition-colors"
+                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 text-left transition-colors cursor-pointer"
                                 >
-                                  <Edit2 className="w-3 h-3 text-slate-400" />
+                                  <Edit2 className="w-3 h-3 text-slate-400 dark:text-zinc-400" />
                                   <span>Rename</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={(e) => handleStartDelete(conv, e)}
-                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 text-left transition-colors"
+                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-left transition-colors cursor-pointer"
                                 >
-                                  <Trash2 className="w-3 h-3 text-rose-400" />
+                                  <Trash2 className="w-3 h-3" />
                                   <span>Delete</span>
                                 </button>
                               </div>
@@ -319,57 +319,67 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
           })}
 
           {filteredConversations.length === 0 && (
-            <div className="px-3 py-6 text-center text-slate-400 text-xs">
-              <FolderOpen className="w-6 h-6 mx-auto mb-2 text-slate-500" />
+            <div className="px-3 py-6 text-center text-slate-400 dark:text-zinc-500 text-xs">
+              <FolderOpen className="w-6 h-6 mx-auto mb-2 opacity-70" />
               {!isCollapsedDesktop && <p>No conversations found</p>}
             </div>
           )}
         </div>
 
-        {/* Bottom Profile Bar & Settings */}
-        <div className="p-3 border-t border-slate-800/80 bg-slate-950/40">
-          <div className="flex items-center justify-between">
+        {/* Bottom User Profile & Settings */}
+        <div className="p-3 border-t border-slate-200 dark:border-zinc-800 bg-slate-100/70 dark:bg-zinc-950 shrink-0">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="relative">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold ring-2 ring-slate-800">
-                  <GraduationCap className="w-4 h-4" />
+              <div className="relative shrink-0">
+                <div className="w-8 h-8 rounded-full bg-slate-900 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-white text-xs font-semibold">
+                  <GraduationCap className="w-4 h-4 text-[#8B80FF]" />
                 </div>
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-slate-950" />
+                <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-slate-100 dark:ring-zinc-950" />
               </div>
 
               {!isCollapsedDesktop && (
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">
-                    {currentUser?.fullName || 'Academic User'}
+                  <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                    {currentUser?.fullName || 'Guest Preview'}
                   </p>
-                  <p className="text-[10px] text-slate-400 truncate uppercase">
-                    {currentUser?.role || 'student'}
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate uppercase">
+                    {currentUser?.role || 'public preview'}
                     {currentUser?.department ? ` • ${currentUser.department}` : ''}
                   </p>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 shrink-0">
               <button
+                type="button"
                 onClick={onOpenSettings}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 title="AI Mentor Settings"
                 aria-label="AI Mentor Settings"
               >
                 <Settings className="w-4 h-4" />
               </button>
-              <button
-                onClick={async () => {
-                  await authService.signOut()
-                  navigate('/signin')
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
-                title="Sign Out"
-                aria-label="Sign Out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await authService.signOut()
+                    try {
+                      localStorage.removeItem('campusprojecthub_ai_mentor_conversations')
+                      sessionStorage.removeItem('cph_active_mentor_conv')
+                    } catch {
+                      // ignore storage cleanup errors
+                    }
+                    navigate('/signin')
+                  }}
+                  className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  title="Sign Out"
+                  aria-label="Sign Out"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -377,13 +387,13 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
 
       {/* Rename Dialog Modal */}
       {renamingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl text-slate-200">
-            <h3 className="text-sm font-bold text-white mb-2 flex items-center gap-2">
-              <Edit2 className="w-4 h-4 text-[#8B5CF6]" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[1px]">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 max-w-sm w-full shadow-xl">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5 flex items-center gap-2">
+              <Edit2 className="w-4 h-4 text-[#6658FF]" />
               Rename Conversation
             </h3>
-            <p className="text-xs text-slate-400 mb-3">
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mb-3">
               Give this mentoring session a clear topic name for future reference.
             </p>
             <input
@@ -395,20 +405,20 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
                 if (e.key === 'Escape') setRenamingId(null)
               }}
               autoFocus
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-[#6658FF] focus:ring-1 focus:ring-[#6658FF] mb-4"
+              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#6658FF] focus:ring-1 focus:ring-[#6658FF] mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRenamingId(null)}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmRename}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#6658FF] hover:bg-[#5546FF] transition-colors"
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#6658FF] hover:bg-[#5546ef] transition-colors cursor-pointer"
               >
                 Save
               </button>
@@ -419,27 +429,29 @@ export const AIMentorSidebar: React.FC<AIMentorSidebarProps> = ({
 
       {/* Delete Confirmation Modal */}
       {deletingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full shadow-2xl text-slate-200">
-            <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mb-3">
-              <AlertTriangle className="w-5 h-5" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[1px]">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 max-w-sm w-full shadow-xl">
+            <div className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-3">
+              <AlertTriangle className="w-4 h-4" />
             </div>
-            <h3 className="text-sm font-bold text-white mb-1">Delete Conversation?</h3>
-            <p className="text-xs text-slate-400 mb-4">
-              This action cannot be undone. All responses, code defense suggestions, and follow-ups in this thread will be permanently deleted.
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+              Delete Conversation?
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mb-4">
+              All messages and follow-up evaluations in this thread will be removed.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeletingId(null)}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 Keep
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition-colors"
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition-colors cursor-pointer"
               >
                 Delete
               </button>

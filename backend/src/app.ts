@@ -16,6 +16,8 @@ import finalLifecycleRoutes from './modules/final-lifecycle/lifecycle.routes.js'
 import teamRoutes from './modules/teams/team.routes.js'
 import registrationRoutes from './modules/registrations/registration.routes.js'
 import workspaceRoutes from './modules/workspace/workspace.routes.js'
+import intelligenceRoutes from './modules/intelligence/intelligence.routes.js'
+import continuityRoutes from './modules/continuity/continuity.routes.js'
 import { authenticate } from './middleware/auth.middleware.js'
 import { errorHandler } from './middleware/error.middleware.js'
 
@@ -113,6 +115,12 @@ export function createApp(): Express {
   // Mount Milestone 3 Project Management Workspace routes
   app.use('/api/workspace', workspaceRoutes)
 
+  // Mount Phase 2 Project Intelligence & Evidence Verification routes
+  app.use('/api/intelligence', intelligenceRoutes)
+
+  // Mount Project Continuity & Verification Engine routes
+  app.use('/api/continuity', continuityRoutes)
+
   // Mount Student Activity Tracker & Evidence Submission routes
   app.use('/api/activity-submissions', activitySubmissionRoutes)
 
@@ -127,6 +135,17 @@ export function createApp(): Express {
 
   // Mount Final Project Completion & Faculty-Controlled Publication routes
   app.use('/api/final-lifecycle', finalLifecycleRoutes)
+
+  // Return structured JSON 404 for unmatched API routes instead of Express HTML fallback
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      success: false,
+      error: {
+        code: 'ENDPOINT_NOT_FOUND',
+        message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+      },
+    })
+  })
 
   // Standardized Error Handler
   app.use(errorHandler)

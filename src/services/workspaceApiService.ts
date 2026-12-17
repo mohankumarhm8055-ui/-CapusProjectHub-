@@ -156,6 +156,10 @@ export interface WorkspaceBundle {
     department: string
     academicStatus?: string
     publicationStatus?: string
+    githubUrl?: string
+    demoUrl?: string
+    backendDeploymentUrl?: string
+    documentationUrl?: string
     facultyGuide?: { facultyId?: string; name: string; department?: string }
   }
   proposal: {
@@ -204,6 +208,20 @@ export interface WorkspaceBundle {
   } | null
   tasks: ProjectTaskItem[]
   discussions: ProjectDiscussionItem[]
+  submissions?: Array<{
+    id: string
+    activityId: string
+    activityTitle: string
+    status: string
+    latestRevisionNumber?: number
+    lastSubmittedByStudentName?: string
+  }>
+  weeklyReports?: Array<{
+    id: string
+    weekNumber: number
+    status: string
+    updatedAt?: string
+  }>
   auditHistory: Array<{
     id?: string
     action: string
@@ -216,6 +234,74 @@ export interface WorkspaceBundle {
   }>
   progress: ProjectProgressSummary
   learningConcepts: SdlcConceptItem[]
+}
+
+export interface RoleDashboardPayload {
+  user: {
+    id: string
+    fullName: string
+    email: string
+    role: string
+    department?: string
+  }
+  metrics: {
+    totalProjects: number
+    activeProjects: number
+    totalTasks: number
+    completedTasks: number
+    overdueItems: number
+    pendingReviews: number
+    unreadNotifications: number
+  }
+  projects: WorkspaceSummaryCard[]
+  pendingInvitations: Array<{
+    teamId: string
+    teamName: string
+    projectId: string
+    projectTitle: string
+    invitedAt?: string
+    maxMembers: number
+    acceptedCount: number
+  }>
+  pendingReviewQueue: Array<{
+    kind: 'PROPOSAL_REVIEW' | 'SCHEDULE_INIT' | 'ACTIVITY_SUBMISSION' | 'FINAL_REVIEW'
+    projectId: string
+    title: string
+    subtitle: string
+    to: string
+    priority: 'HIGH' | 'MEDIUM'
+    status: string
+  }>
+  upcomingDeadlines: Array<{
+    projectId: string
+    projectTitle: string
+    scheduleId: string | null
+    kind: 'TASK' | 'MILESTONE'
+    id: string
+    title: string
+    dueDate: string
+    priority?: TaskPriority
+    isOverdue: boolean
+    to: string
+  }>
+  recentNotifications: Array<{
+    id: string
+    title: string
+    message: string
+    category: string
+    link?: string
+    isRead: boolean
+    createdAt: string
+  }>
+  adminSummary?: {
+    totalUsers: number
+    studentsCount: number
+    facultyCount: number
+    totalRegistrations: number
+    unassignedGuideCount: number
+    pendingApprovalsCount: number
+    approvedAwaitingScheduleCount: number
+  }
 }
 
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
@@ -234,6 +320,9 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
 }
 
 export const workspaceApiService = {
+  getDashboard(): Promise<RoleDashboardPayload> {
+    return request<RoleDashboardPayload>('/api/workspace/dashboard')
+  },
   listMyWorkspaces(): Promise<WorkspaceSummaryCard[]> {
     return request<WorkspaceSummaryCard[]>('/api/workspace/my-projects')
   },
@@ -336,6 +425,20 @@ export const workspaceApiService = {
   ): Promise<WorkspaceAIMentorReply> {
     return request<WorkspaceAIMentorReply>(`/api/workspace/${projectId}/ai-mentor`, {
       method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  updateDevelopmentLinks(
+    projectId: string,
+    payload: {
+      githubUrl?: string
+      demoUrl?: string
+      backendDeploymentUrl?: string
+      documentationUrl?: string
+    }
+  ): Promise<WorkspaceBundle['project']> {
+    return request<WorkspaceBundle['project']>(`/api/workspace/${projectId}/development-links`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     })
   },

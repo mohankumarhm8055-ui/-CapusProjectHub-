@@ -22,8 +22,7 @@ import {
   MessageSquare,
   X,
 } from 'lucide-react'
-import Navbar from '../components/Navbar'
-import Footer from '../components/Footer'
+import AppShell from '../components/layout/AppShell'
 import {
   activitySubmissionApiService,
   type ActivityDetailResponse,
@@ -345,11 +344,8 @@ export const StudentActivityTrackerPage: React.FC = () => {
     mime === 'application/pdf' || mime.startsWith('image/')
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-800 antialiased flex flex-col justify-between">
-      <div>
-        <Navbar />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 py-8 sm:py-10">
+    <AppShell>
+      <div className="space-y-6">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
             <div>
@@ -1170,7 +1166,6 @@ export const StudentActivityTrackerPage: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
 
       {/* Secure Authenticated File Preview Modal (PDF / Image Blobs only) */}
       {previewFile && (
@@ -1227,9 +1222,7 @@ export const StudentActivityTrackerPage: React.FC = () => {
           </div>
         </div>
       )}
-
-      <Footer />
-    </div>
+    </AppShell>
   )
 }
 

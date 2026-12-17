@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   BookOpen,
@@ -8,17 +8,25 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Columns3,
+  Download,
+  ExternalLink,
   FolderKanban,
+  GitBranch,
+  Globe,
   LayoutDashboard,
   List,
   MessageSquare,
   Plus,
   RefreshCw,
+  Server,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Users,
 } from 'lucide-react'
-import Navbar from '../components/Navbar'
+import AppShell from '../components/layout/AppShell'
+import { ProjectIntelligencePanel } from '../components/workspace/ProjectIntelligencePanel'
+import { ProjectContinuityPanel } from '../components/workspace/continuity/ProjectContinuityPanel'
 import { authService } from '../services/authService'
 import {
   workspaceApiService,
@@ -34,6 +42,8 @@ import {
 
 type WorkspaceTab =
   | 'OVERVIEW'
+  | 'INTELLIGENCE'
+  | 'CONTINUITY'
   | 'TASKS'
   | 'MILESTONES'
   | 'TEAM'
@@ -50,6 +60,15 @@ const TASK_STATUSES: TaskStatus[] = [
   'BLOCKED',
   'COMPLETED',
 ]
+
+const ALLOWED_TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
+  BACKLOG: ['BACKLOG', 'TODO', 'IN_PROGRESS', 'BLOCKED'],
+  TODO: ['BACKLOG', 'TODO', 'IN_PROGRESS', 'BLOCKED'],
+  IN_PROGRESS: ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED', 'COMPLETED'],
+  IN_REVIEW: ['IN_PROGRESS', 'IN_REVIEW', 'BLOCKED', 'COMPLETED'],
+  BLOCKED: ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED'],
+  COMPLETED: ['IN_PROGRESS', 'COMPLETED'],
+}
 
 function healthBadgeClass(health: ProjectHealthStatus): string {
   switch (health) {
@@ -79,13 +98,26 @@ function priorityBadgeClass(priority: TaskPriority): string {
 
 const ProjectWorkspacePage: React.FC = () => {
   const { projectId: routeProjectId } = useParams<{ projectId?: string }>()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const currentUser = authService.getCurrentUser()
+
+  const tabParam = searchParams.get('tab')?.toLowerCase() || ''
+  const [prevTabParam, setPrevTabParam] = useState(tabParam)
 
   const [projects, setProjects] = useState<WorkspaceSummaryCard[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<string>(routeProjectId || '')
   const [bundle, setBundle] = useState<WorkspaceBundle | null>(null)
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('OVERVIEW')
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
+    tabParam === 'continuity' ? 'CONTINUITY' : 'OVERVIEW'
+  )
+
+  if (tabParam !== prevTabParam) {
+    setPrevTabParam(tabParam)
+    if (tabParam === 'continuity') {
+      setActiveTab('CONTINUITY')
+    }
+  }
   const [taskViewMode, setTaskViewMode] = useState<'KANBAN' | 'LIST'>('KANBAN')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -103,6 +135,13 @@ const ProjectWorkspacePage: React.FC = () => {
   const [taskCommentText, setTaskCommentText] = useState('')
   const [taskCorrectionFlag, setTaskCorrectionFlag] = useState(false)
   const [blockerText, setBlockerText] = useState('')
+  const [blockedModalTask, setBlockedModalTask] = useState<ProjectTaskItem | null>(null)
+
+  // Development & repository link form state
+  const [devGithubUrl, setDevGithubUrl] = useState('')
+  const [devDemoUrl, setDevDemoUrl] = useState('')
+  const [devBackendUrl, setDevBackendUrl] = useState('')
+  const [devDocUrl, setDevDocUrl] = useState('')
 
   // Discussion state
   const [discTitle, setDiscTitle] = useState('')
@@ -120,6 +159,14 @@ const ProjectWorkspacePage: React.FC = () => {
   // AI Mentor state
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiReply, setAiReply] = useState<WorkspaceAIMentorReply | null>(null)
+  const [pendingAiConfirm, setPendingAiConfirm] = useState(false)
+
+  const syncDevLinkForm = useCallback((detail: WorkspaceBundle) => {
+    setDevGithubUrl(detail.project.githubUrl || '')
+    setDevDemoUrl(detail.project.demoUrl || '')
+    setDevBackendUrl(detail.project.backendDeploymentUrl || '')
+    setDevDocUrl(detail.project.documentationUrl || '')
+  }, [])
 
   const loadProjects = useCallback(async () => {
     setLoading(true)
@@ -127,11 +174,12 @@ const ProjectWorkspacePage: React.FC = () => {
     try {
       const list = await workspaceApiService.listMyWorkspaces()
       setProjects(list)
-      const targetId = routeProjectId || selectedProjectId || list[0]?.projectId || ''
+      const targetId = routeProjectId || list[0]?.projectId || ''
       if (targetId) {
         setSelectedProjectId(targetId)
         const detail = await workspaceApiService.getWorkspace(targetId)
         setBundle(detail)
+        syncDevLinkForm(detail)
       } else {
         setBundle(null)
       }
@@ -140,7 +188,7 @@ const ProjectWorkspacePage: React.FC = () => {
     } finally {
       setLoading(false)
     }
-  }, [routeProjectId, selectedProjectId])
+  }, [routeProjectId, syncDevLinkForm])
 
   useEffect(() => {
     void loadProjects()
@@ -150,6 +198,7 @@ const ProjectWorkspacePage: React.FC = () => {
     if (!pid) return
     const detail = await workspaceApiService.getWorkspace(pid)
     setBundle(detail)
+    syncDevLinkForm(detail)
     if (activeTask) {
       const refreshedTask = detail.tasks.find((t) => t.id === activeTask.id) || null
       setActiveTask(refreshedTask)
@@ -164,8 +213,10 @@ const ProjectWorkspacePage: React.FC = () => {
     try {
       const detail = await workspaceApiService.getWorkspace(pid)
       setBundle(detail)
+      syncDevLinkForm(detail)
       setActiveTask(null)
       setAiReply(null)
+      setPendingAiConfirm(false)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unable to switch project workspace.')
     } finally {
@@ -208,29 +259,53 @@ const ProjectWorkspacePage: React.FC = () => {
     }
   }
 
-  const handleTaskStatusChange = async (task: ProjectTaskItem, nextStatus: TaskStatus) => {
+  const handleTaskStatusChange = async (
+    task: ProjectTaskItem,
+    nextStatus: TaskStatus,
+    explicitBlockReason?: string
+  ) => {
     if (!bundle) return
+    if (nextStatus === 'BLOCKED' && !explicitBlockReason?.trim()) {
+      setBlockerText('')
+      setBlockedModalTask(task)
+      return
+    }
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
-      let reason: string | undefined
-      if (nextStatus === 'BLOCKED') {
-        reason = blockerText.trim() || window.prompt('Enter blocker reason (min 5 characters):') || ''
-        if (!reason.trim()) {
-          setBusy(false)
-          return
-        }
-      }
       await workspaceApiService.updateTask(bundle.project.id, task.id, {
         status: nextStatus,
-        blockedReason: reason,
+        blockedReason: nextStatus === 'BLOCKED' ? explicitBlockReason?.trim() : undefined,
       })
+      setBlockedModalTask(null)
       setBlockerText('')
       setNotice(`Task "${task.title}" updated to ${nextStatus.replace(/_/g, ' ')}.`)
       await refreshBundle(bundle.project.id)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Task status transition was rejected.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSaveDevelopmentLinks = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!bundle) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await workspaceApiService.updateDevelopmentLinks(bundle.project.id, {
+        githubUrl: devGithubUrl,
+        demoUrl: devDemoUrl,
+        backendDeploymentUrl: devBackendUrl,
+        documentationUrl: devDocUrl,
+      })
+      setNotice('Repository and deployment links saved to project record.')
+      await refreshBundle(bundle.project.id)
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to update development links.')
     } finally {
       setBusy(false)
     }
@@ -371,9 +446,6 @@ const ProjectWorkspacePage: React.FC = () => {
 
   const handleConfirmAISubtasks = async () => {
     if (!bundle || !aiReply?.suggestedSubtasks?.length) return
-    if (!window.confirm(`Create ${aiReply.suggestedSubtasks.length} suggested task(s) in this workspace?`)) {
-      return
-    }
     setBusy(true)
     setError(null)
     try {
@@ -386,6 +458,7 @@ const ProjectWorkspacePage: React.FC = () => {
           acceptanceCriteria: sub.acceptanceCriteria.map((text) => ({ text, met: false })),
         })
       }
+      setPendingAiConfirm(false)
       setNotice(`Added ${aiReply.suggestedSubtasks.length} confirmed subtasks to Tasks.`)
       await refreshBundle(bundle.project.id)
       setActiveTab('TASKS')
@@ -396,13 +469,43 @@ const ProjectWorkspacePage: React.FC = () => {
     }
   }
 
+  const handleExportTasksCsv = () => {
+    if (!bundle) return
+    const escapeCsv = (val: string) => `"${String(val ?? '').replace(/"/g, '""')}"`
+    const headers = ['Title', 'Status', 'Priority', 'Due Date', 'Est Hours', 'Assignees Count']
+    const rows = bundle.tasks.map((t) => [
+      escapeCsv(t.title),
+      escapeCsv(t.status),
+      escapeCsv(t.priority),
+      escapeCsv(t.dueDate || 'Unscheduled'),
+      escapeCsv(t.estimatedHours != null ? String(t.estimatedHours) : ''),
+      escapeCsv(String(t.assignedTo.length)),
+    ])
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${bundle.project.id}-tasks.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
   const acceptedTeam =
     bundle?.team?.members.filter((m) => m.invitationStatus === 'ACCEPTED') || []
   const isFacultyOrAdmin =
     currentUser?.role === 'faculty' || currentUser?.role === 'admin'
+  const resolveMemberNames = (ids: string[]) =>
+    ids
+      .map((id) => acceptedTeam.find((m) => m.studentId === id)?.fullName)
+      .filter((name): name is string => Boolean(name))
 
   const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
     { id: 'OVERVIEW', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'INTELLIGENCE', label: 'Intelligence & Evidence', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'CONTINUITY', label: 'Project Continuity', icon: <GitBranch className="w-4 h-4" /> },
     { id: 'TASKS', label: 'Tasks', icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'MILESTONES', label: 'Milestones', icon: <Calendar className="w-4 h-4" /> },
     { id: 'TEAM', label: 'Team', icon: <Users className="w-4 h-4" /> },
@@ -413,13 +516,11 @@ const ProjectWorkspacePage: React.FC = () => {
   ]
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <Navbar />
-
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <AppShell>
+      <div className="space-y-6 min-w-0 max-w-full overflow-x-hidden">
         {/* Top Workspace Header */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
+        <section className="cph-card rounded-2xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+          <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#0B192C] text-white">
                 Project Workspace
@@ -442,23 +543,23 @@ const ProjectWorkspacePage: React.FC = () => {
                 </>
               )}
             </div>
-            <h1 className="text-2xl font-bold text-[#0B192C]">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-zinc-50">
               {bundle ? bundle.project.title : 'Academic Project Execution Workspace'}
             </h1>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-slate-600 dark:text-zinc-400">
               {bundle
                 ? `Guide: ${bundle.project.facultyGuide?.name || 'Unassigned'} • ${bundle.project.department} (${bundle.project.academicYear})`
                 : 'Select an accessible project to manage tasks, milestones, team discussions, and AI guidance.'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             {projects.length > 0 && (
               <select
                 aria-label="Select project workspace"
                 value={selectedProjectId}
                 onChange={(e) => void handleSelectProject(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-800"
+                className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-medium text-slate-800 dark:text-zinc-100"
               >
                 {projects.map((p) => (
                   <option key={p.projectId} value={p.projectId}>
@@ -471,7 +572,7 @@ const ProjectWorkspacePage: React.FC = () => {
               type="button"
               onClick={() => void refreshBundle()}
               disabled={busy || loading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" /> Refresh
             </button>
@@ -479,13 +580,13 @@ const ProjectWorkspacePage: React.FC = () => {
         </section>
 
         {error && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center gap-2">
+          <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200 flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
         {notice && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center gap-2">
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{notice}</span>
           </div>
@@ -493,16 +594,16 @@ const ProjectWorkspacePage: React.FC = () => {
 
         {/* Workspace Navigation Tabs */}
         {bundle && (
-          <nav className="flex flex-wrap gap-2 border-b border-slate-200 pb-3" aria-label="Workspace sections">
+          <nav className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-zinc-800 pb-3" aria-label="Workspace sections">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold transition ${
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs sm:text-[13px] font-medium transition-colors duration-75 whitespace-nowrap cursor-pointer ${
                   activeTab === tab.id
-                    ? 'bg-[#0B192C] text-white'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    ? 'bg-[#6658FF] dark:bg-[#6D60FF] text-white'
+                    : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-800'
                 }`}
               >
                 {tab.icon}
@@ -579,7 +680,59 @@ const ProjectWorkspacePage: React.FC = () => {
                   <p className="text-sm font-semibold text-[#0B192C] pt-1">
                     Recommended Next Action: {bundle.progress.recommendedNextAction}
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('INTELLIGENCE')}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6658FF] hover:underline pt-1 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Open Cross-Stage Intelligence, Evidence Verification &amp; Readiness &rarr;</span>
+                  </button>
                 </div>
+
+                {bundle.schedule && bundle.schedule.activities.length > 0 && (
+                  <div className="pt-2 space-y-2.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Milestone &amp; Review Stage Timeline
+                    </p>
+                    <div className="space-y-2">
+                      {bundle.schedule.activities.map((act) => {
+                        const approved = act.facultyReviewStatus === 'APPROVED'
+                        const changes = act.facultyReviewStatus === 'CHANGES_REQUESTED'
+                        return (
+                          <Link
+                            key={act.activityId}
+                            to={`/activity-tracker/${bundle.schedule!.id}/activities/${act.activityId}`}
+                            className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:border-[#6658FF]/40 bg-white transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span
+                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                  approved
+                                    ? 'bg-emerald-500'
+                                    : changes
+                                    ? 'bg-amber-500'
+                                    : 'bg-[#6658FF]'
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">
+                                  Stage #{act.sequenceNumber}: {act.title}
+                                </p>
+                                <p className="text-[11px] text-slate-500 cph-tabular">
+                                  {act.startDate} → {act.deadline}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 shrink-0">
+                              {act.facultyReviewStatus.replace(/_/g, ' ')}
+                            </span>
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Project Scope & Problem Statement */}
@@ -659,13 +812,42 @@ const ProjectWorkspacePage: React.FC = () => {
           </div>
         )}
 
+        {/* TAB: INTEGRATED INTELLIGENCE, EVIDENCE VERIFICATION & READINESS */}
+        {bundle && activeTab === 'INTELLIGENCE' && (
+          <ProjectIntelligencePanel
+            projectId={bundle.project.id}
+            projectTitle={bundle.project.title}
+            isFacultyOrAdmin={isFacultyOrAdmin}
+            onLinksUpdated={() => refreshBundle(bundle.project.id)}
+          />
+        )}
+
+        {/* TAB: PROJECT CONTINUITY & VERIFICATION WORKSPACE */}
+        {bundle && activeTab === 'CONTINUITY' && (
+          <ProjectContinuityPanel
+            projectId={bundle.project.id}
+            bundle={bundle}
+            currentUserId={currentUser?.id || ''}
+            isFacultyOrAdmin={isFacultyOrAdmin}
+          />
+        )}
+
         {/* TAB 2: TASKS (Kanban + List + Create + Detail) */}
         {bundle && activeTab === 'TASKS' && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-lg font-bold text-[#0B192C]">Create Project Task</h2>
-                <div className="inline-flex rounded-xl border border-slate-300 overflow-hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={bundle.tasks.length === 0}
+                    onClick={handleExportTasksCsv}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                  <div className="inline-flex rounded-xl border border-slate-300 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setTaskViewMode('KANBAN')}
@@ -684,6 +866,7 @@ const ProjectWorkspacePage: React.FC = () => {
                   >
                     <List className="w-3.5 h-3.5" /> List
                   </button>
+                </div>
                 </div>
               </div>
 
@@ -792,6 +975,18 @@ const ProjectWorkspacePage: React.FC = () => {
                               {t.dueDate && <span className="text-[11px] text-slate-500">{t.dueDate}</span>}
                             </div>
                             <p className="text-sm font-semibold text-slate-900">{t.title}</p>
+                            {t.assignedTo.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {resolveMemberNames(t.assignedTo).map((name) => (
+                                  <span
+                                    key={name}
+                                    className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700"
+                                  >
+                                    {name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                             {t.blockedReason && t.status === 'BLOCKED' && (
                               <p className="text-xs text-rose-700 flex items-center gap-1">
                                 <AlertTriangle className="w-3 h-3 shrink-0" /> {t.blockedReason}
@@ -805,7 +1000,11 @@ const ProjectWorkspacePage: React.FC = () => {
                               className="w-full px-2 py-1 rounded-lg border border-slate-200 text-xs bg-white"
                             >
                               {TASK_STATUSES.map((s) => (
-                                <option key={s} value={s}>
+                                <option
+                                  key={s}
+                                  value={s}
+                                  disabled={!(ALLOWED_TASK_TRANSITIONS[t.status] || []).includes(s)}
+                                >
                                   {s.replace(/_/g, ' ')}
                                 </option>
                               ))}
@@ -818,36 +1017,43 @@ const ProjectWorkspacePage: React.FC = () => {
                 })}
               </div>
             ) : (
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                <table className="w-full text-sm text-left">
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+                <table className="w-full min-w-[540px] text-sm text-left">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-3">Task</th>
+                      <th className="px-4 py-3">Assigned</th>
                       <th className="px-4 py-3">Priority</th>
                       <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3">Due</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {bundle.tasks.map((t) => (
-                      <tr
-                        key={t.id}
-                        tabIndex={0}
-                        onClick={() => setActiveTask(t)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            setActiveTask(t)
-                          }
-                        }}
-                        className="hover:bg-slate-50 cursor-pointer focus:outline-none focus:bg-slate-100"
-                      >
-                        <td className="px-4 py-3 font-semibold">{t.title}</td>
-                        <td className="px-4 py-3">{t.priority}</td>
-                        <td className="px-4 py-3">{t.status.replace(/_/g, ' ')}</td>
-                        <td className="px-4 py-3">{t.dueDate || '—'}</td>
-                      </tr>
-                    ))}
+                    {bundle.tasks.map((t) => {
+                      const assignees = resolveMemberNames(t.assignedTo)
+                      return (
+                        <tr
+                          key={t.id}
+                          tabIndex={0}
+                          onClick={() => setActiveTask(t)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              setActiveTask(t)
+                            }
+                          }}
+                          className="hover:bg-slate-50 cursor-pointer focus:outline-none focus:bg-slate-100"
+                        >
+                          <td className="px-4 py-3 font-semibold">{t.title}</td>
+                          <td className="px-4 py-3 text-xs text-slate-600">
+                            {assignees.length > 0 ? assignees.join(', ') : 'Unassigned'}
+                          </td>
+                          <td className="px-4 py-3">{t.priority}</td>
+                          <td className="px-4 py-3">{t.status.replace(/_/g, ' ')}</td>
+                          <td className="px-4 py-3">{t.dueDate || '—'}</td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -864,10 +1070,69 @@ const ProjectWorkspacePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTask(null)}
-                    className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
                     Close
                   </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                      Assigned Team Member
+                    </label>
+                    <select
+                      value={activeTask.assignedTo[0] || ''}
+                      disabled={busy}
+                      onChange={async (e) => {
+                        setBusy(true)
+                        setError(null)
+                        try {
+                          await workspaceApiService.updateTask(bundle.project.id, activeTask.id, {
+                            assignedTo: e.target.value ? [e.target.value] : [],
+                          })
+                          setNotice(`Updated assignee for "${activeTask.title}".`)
+                          await refreshBundle(bundle.project.id)
+                        } catch (err: unknown) {
+                          setError(err instanceof Error ? err.message : 'Failed to update task assignee.')
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                    >
+                      <option value="">Unassigned</option>
+                      {acceptedTeam.map((m) => (
+                        <option key={m.studentId} value={m.studentId}>
+                          {m.fullName} ({m.role})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-500 mb-1">Due Date</label>
+                    <input
+                      type="date"
+                      value={activeTask.dueDate || ''}
+                      disabled={busy}
+                      onChange={async (e) => {
+                        setBusy(true)
+                        setError(null)
+                        try {
+                          await workspaceApiService.updateTask(bundle.project.id, activeTask.id, {
+                            dueDate: e.target.value || '',
+                          })
+                          setNotice(`Updated due date for "${activeTask.title}".`)
+                          await refreshBundle(bundle.project.id)
+                        } catch (err: unknown) {
+                          setError(err instanceof Error ? err.message : 'Failed to update due date.')
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                    />
+                  </div>
                 </div>
 
                 {activeTask.acceptanceCriteria.length > 0 && (
@@ -971,20 +1236,44 @@ const ProjectWorkspacePage: React.FC = () => {
                 </div>
               </div>
 
+              {bundle.schedule && bundle.schedule.status !== 'PUBLISHED' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Schedule is currently in <strong>{bundle.schedule.status}</strong> status.{' '}
+                    {isFacultyOrAdmin
+                      ? 'Publish it in Schedule Manager or Faculty Review so your student team can submit activities and weekly reports.'
+                      : 'Your faculty guide must publish the schedule before activity evidence and weekly report submissions unlock.'}
+                  </span>
+                  {isFacultyOrAdmin && (
+                    <Link to="/academic-schedule" className="font-bold text-[#6658FF] hover:underline">
+                      Open Schedule Manager &rarr;
+                    </Link>
+                  )}
+                </div>
+              )}
+
               {bundle.schedule?.activities.length ? (
                 <div className="space-y-3">
                   {bundle.schedule.activities.map((a) => (
-                    <div key={a.activityId} className="p-4 rounded-xl border border-slate-200 space-y-1">
+                    <div key={a.activityId} className="p-4 rounded-xl border border-slate-200 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-bold text-slate-900">
                           #{a.sequenceNumber} {a.title}
                         </p>
                         <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                          {a.facultyReviewStatus} • Due {a.deadline}
+                          {a.facultyReviewStatus.replace(/_/g, ' ')} • Due {a.deadline}
                         </span>
                       </div>
                       <p className="text-sm text-slate-600">{a.description}</p>
-                      <p className="text-xs text-slate-500">Deliverable: {a.requiredSubmissionDescription}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <p className="text-xs text-slate-500">Deliverable: {a.requiredSubmissionDescription}</p>
+                        <Link
+                          to={`/activity-tracker/${bundle.schedule!.id}/activities/${a.activityId}`}
+                          className="text-xs font-bold text-[#6658FF] hover:underline"
+                        >
+                          {isFacultyOrAdmin ? 'Inspect Evidence' : 'Open Activity Evidence'} &rarr;
+                        </Link>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1069,18 +1358,34 @@ const ProjectWorkspacePage: React.FC = () => {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {acceptedTeam.map((m) => {
-                const assignedCount = bundle.tasks.filter((t) => t.assignedTo.includes(m.studentId)).length
+                const memberTasks = bundle.tasks.filter((t) => t.assignedTo.includes(m.studentId))
+                const assignedCount = memberTasks.length
+                const completedCount = memberTasks.filter((t) => t.status === 'COMPLETED').length
+                const inProgressCount = memberTasks.filter((t) => t.status === 'IN_PROGRESS' || t.status === 'IN_REVIEW').length
+                const pct = assignedCount > 0 ? Math.round((completedCount / assignedCount) * 100) : 0
                 return (
-                  <div key={m.studentId} className="p-4 rounded-xl border border-slate-200 flex items-center justify-between">
-                    <div>
-                      <p className="font-bold text-slate-900">{m.fullName}</p>
-                      <p className="text-xs text-slate-500">
-                        {m.role} • {m.usnOrEmployeeId || m.email || m.studentId}
-                      </p>
+                  <div key={m.studentId} className="p-4 rounded-xl border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900">{m.fullName}</p>
+                        <p className="text-xs text-slate-500">
+                          {m.role} • {m.usnOrEmployeeId || m.email || m.studentId}
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 cph-tabular">
+                        {completedCount}/{assignedCount} done
+                      </span>
                     </div>
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                      {assignedCount} task(s)
-                    </span>
+                    <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#6658FF] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 cph-tabular">
+                      <span>{inProgressCount} active in progress/review</span>
+                      <span>{pct}% completion</span>
+                    </div>
                   </div>
                 )
               })}
@@ -1205,7 +1510,113 @@ const ProjectWorkspacePage: React.FC = () => {
 
         {/* TAB 6: RESOURCES & DEVELOPMENT LEARNING */}
         {bundle && activeTab === 'LEARNING' && (
-          <div className="space-y-4">
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-[#0B192C]">
+                    Repository, Deployment URLs &amp; Testing Readiness
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600">
+                    Maintain live GitHub, frontend, backend, and documentation URLs alongside verification checkpoints before final submission.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                    Evidence Revisions: {bundle.submissions?.length ?? 0}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                    Weekly Reports: {bundle.weeklyReports?.length ?? 0}
+                  </span>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => void handleSaveDevelopmentLinks(e)} className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm">
+                <div>
+                  <label className="font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                    <GitBranch className="w-3.5 h-3.5 text-[#6658FF]" />
+                    <span>GitHub Repository URL</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={devGithubUrl}
+                    onChange={(e) => setDevGithubUrl(e.target.value)}
+                    placeholder="https://github.com/org/project"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                    <Globe className="w-3.5 h-3.5 text-[#6658FF]" />
+                    <span>Frontend Deployment / Live Demo URL</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={devDemoUrl}
+                    onChange={(e) => setDevDemoUrl(e.target.value)}
+                    placeholder="https://your-app.netlify.app"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                    <Server className="w-3.5 h-3.5 text-[#6658FF]" />
+                    <span>Backend API Deployment URL</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={devBackendUrl}
+                    onChange={(e) => setDevBackendUrl(e.target.value)}
+                    placeholder="https://your-api.onrender.com"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 flex items-center gap-1.5 mb-1">
+                    <ExternalLink className="w-3.5 h-3.5 text-[#6658FF]" />
+                    <span>Architecture / Test Documentation URL</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={devDocUrl}
+                    onChange={(e) => setDevDocUrl(e.target.value)}
+                    placeholder="https://docs.example.com/architecture"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm"
+                  />
+                </div>
+                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Link
+                      to="/activity-tracker"
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50"
+                    >
+                      Upload Testing Evidence &rarr;
+                    </Link>
+                    <Link
+                      to={isFacultyOrAdmin ? '/faculty-final-review' : '/final-completion'}
+                      className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100"
+                    >
+                      Open Final Submission &amp; Publication &rarr;
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('INTELLIGENCE')}
+                      className="px-3 py-1.5 rounded-xl border border-[#6658FF]/30 bg-[#6658FF]/10 text-[#4F46E5] font-semibold hover:bg-[#6658FF]/15 cursor-pointer"
+                    >
+                      Verify Links &amp; View Readiness &rarr;
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-2 rounded-xl bg-[#0B192C] text-white text-xs font-bold hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  >
+                    Save Development Links
+                  </button>
+                </div>
+              </form>
+            </div>
+
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="text-lg font-bold text-[#0B192C]">
                 Contextual Software Development Practices ({bundle.project.academicStatus || 'ACTIVE'})
@@ -1234,26 +1645,67 @@ const ProjectWorkspacePage: React.FC = () => {
 
         {/* TAB 7: REVIEWS */}
         {bundle && activeTab === 'REVIEWS' && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#0B192C]">Proposal & Task Review History</h2>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                Pending Reviews: {bundle.progress.pendingReviews}
-              </span>
-            </div>
-            {bundle.proposal?.submission?.feedbackHistory?.length ? (
-              <div className="space-y-2">
-                {bundle.proposal.submission.feedbackHistory.map((f, idx) => (
-                  <div key={idx} className="p-3 rounded-xl border border-slate-200 text-sm">
-                    <p className="font-semibold text-slate-900">
-                      {f.status} — {f.facultyName}
-                    </p>
-                    <p className="text-slate-700">{f.comments}</p>
-                  </div>
-                ))}
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-[#0B192C]">Proposal, Activity &amp; Task Review Center</h2>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                  Pending Reviews: {bundle.progress.pendingReviews}
+                </span>
               </div>
-            ) : (
-              <p className="text-sm text-slate-500">No proposal review history recorded yet.</p>
+              {bundle.proposal?.submission?.feedbackHistory?.length ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase text-slate-500">Proposal Feedback History</p>
+                  {bundle.proposal.submission.feedbackHistory.map((f, idx) => (
+                    <div key={idx} className="p-3 rounded-xl border border-slate-200 text-sm">
+                      <p className="font-semibold text-slate-900">
+                        {f.status.replace(/_/g, ' ')} — {f.facultyName}
+                      </p>
+                      <p className="text-slate-700">{f.comments}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">No proposal review history recorded yet.</p>
+              )}
+            </div>
+
+            {bundle.schedule && bundle.schedule.activities.length > 0 && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-base font-bold text-[#0B192C]">Scheduled Milestone Review Status</h3>
+                  {isFacultyOrAdmin && (
+                    <Link to="/faculty-review" className="text-xs font-bold text-[#6658FF] hover:underline">
+                      Open Faculty Review Queue &rarr;
+                    </Link>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {bundle.schedule.activities.map((a) => {
+                    const sub = bundle.submissions?.find((s) => s.activityId === a.activityId)
+                    return (
+                      <div
+                        key={a.activityId}
+                        className="p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-slate-900">
+                            Stage #{a.sequenceNumber}: {a.title}
+                          </p>
+                          <p className="text-slate-500">
+                            {sub
+                              ? `Revision #${sub.latestRevisionNumber || 1} submitted by ${sub.lastSubmittedByStudentName || 'Team'}`
+                              : 'No evidence submitted yet'}
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700">
+                          {a.facultyReviewStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -1334,12 +1786,12 @@ const ProjectWorkspacePage: React.FC = () => {
                   </span>
                   <span
                     className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
-                      aiReply.isFallback
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      aiReply.providerMode === 'LIVE'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
                     }`}
                   >
-                    {aiReply.providerMode === 'LIVE' ? 'Live AI Provider' : 'Deterministic Fallback'}
+                    {aiReply.providerMode === 'LIVE' ? 'Live AI Provider' : 'Simulated Mock AI'}
                   </span>
                 </div>
                 <p className="text-sm font-medium text-slate-900">{aiReply.summary}</p>
@@ -1364,16 +1816,40 @@ const ProjectWorkspacePage: React.FC = () => {
 
                 {aiReply.suggestedSubtasks && aiReply.suggestedSubtasks.length > 0 && (
                   <div className="border-t border-slate-200 pt-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-bold text-[#0B192C]">Suggested Subtasks (Preview Only)</p>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleConfirmAISubtasks()}
-                        className="px-3 py-1.5 rounded-xl bg-[#0B192C] text-white text-xs font-semibold"
-                      >
-                        Confirm & Add to Tasks
-                      </button>
+                      {!pendingAiConfirm ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setPendingAiConfirm(true)}
+                          className="px-3 py-1.5 rounded-xl bg-[#0B192C] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Confirm &amp; Add to Tasks
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-slate-600">
+                            Add {aiReply.suggestedSubtasks.length} tasks?
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setPendingAiConfirm(false)}
+                            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleConfirmAISubtasks()}
+                            className="px-3 py-1.5 rounded-xl bg-[#6658FF] text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Add Tasks
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       {aiReply.suggestedSubtasks.map((s, idx) => (
@@ -1392,8 +1868,56 @@ const ProjectWorkspacePage: React.FC = () => {
             )}
           </div>
         )}
-      </main>
-    </div>
+      </div>
+
+      {blockedModalTask && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="blocker-modal-title"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-slate-200 shadow-2xl space-y-4">
+            <div className="space-y-1">
+              <h2 id="blocker-modal-title" className="text-base font-bold text-[#0B192C]">
+                Mark Task as Blocked
+              </h2>
+              <p className="text-xs text-slate-600">
+                Explain why &ldquo;{blockedModalTask.title}&rdquo; is blocked so your team and guide can help unblock it.
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={blockerText}
+              onChange={(e) => setBlockerText(e.target.value)}
+              placeholder="Describe the dependency or environment blocker (min 5 characters)..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setBlockedModalTask(null)
+                  setBlockerText('')
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy || blockerText.trim().length < 5}
+                onClick={() => void handleTaskStatusChange(blockedModalTask, 'BLOCKED', blockerText)}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                Mark Blocked
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
   )
 }
 

@@ -65,12 +65,17 @@ export async function createAuthenticatedTestUser(params: {
 
   let user: IPublicUser
   if (params.role === 'student') {
+    const uniqueUsn = `USN-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
     const res = await authService.register({
       email,
       password,
       fullName: params.fullName,
       role: 'student',
       department: params.department || 'Computer Science & Engineering',
+      collegeName: 'RV College of Engineering',
+      usnOrEmployeeId: uniqueUsn,
+      semesterOrDesignation: '7th Semester',
+      academicYear: '2026-27',
     })
     return {
       id: res.user.id,

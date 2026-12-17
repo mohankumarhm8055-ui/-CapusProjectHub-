@@ -267,30 +267,34 @@ function mapTemplateVersion(doc: ScheduleTemplateVersionDocument): IScheduleTemp
 }
 
 function mapSchedule(doc: ProjectScheduleDocument): IProjectSchedule {
+  const plain =
+    typeof (doc as unknown as { toObject?: () => Record<string, any> }).toObject === 'function'
+      ? (doc as unknown as { toObject: () => Record<string, any> }).toObject()
+      : (doc as unknown as Record<string, any>)
   return {
     id: doc._id.toString(),
-    projectId: doc.projectId,
-    projectTitle: doc.projectTitle,
-    department: doc.department,
-    academicYear: doc.academicYear,
-    templateId: doc.templateId,
-    templateCode: doc.templateCode,
-    templateName: doc.templateName,
-    templateVersion: doc.templateVersion,
-    facultyGuideId: doc.facultyGuideId,
-    facultyGuideName: doc.facultyGuideName,
-    createdByFacultyId: doc.createdByFacultyId,
-    assignedStudentIds: doc.assignedStudentIds || [],
-    assignedStudents: doc.assignedStudents || [],
-    status: doc.status,
-    version: doc.version,
-    calendarConfig: doc.calendarConfig,
-    activities: doc.activities || [],
-    initialPublishedSnapshot: doc.initialPublishedSnapshot as IPublishedBaselineSnapshot | undefined,
-    publishedAt: doc.publishedAt,
-    publishedBy: doc.publishedBy,
-    createdAt: doc.createdAt,
-    updatedAt: doc.updatedAt,
+    projectId: plain.projectId,
+    projectTitle: plain.projectTitle,
+    department: plain.department,
+    academicYear: plain.academicYear,
+    templateId: plain.templateId,
+    templateCode: plain.templateCode,
+    templateName: plain.templateName,
+    templateVersion: plain.templateVersion,
+    facultyGuideId: plain.facultyGuideId,
+    facultyGuideName: plain.facultyGuideName,
+    createdByFacultyId: plain.createdByFacultyId,
+    assignedStudentIds: plain.assignedStudentIds || [],
+    assignedStudents: plain.assignedStudents || [],
+    status: plain.status,
+    version: plain.version,
+    calendarConfig: plain.calendarConfig,
+    activities: plain.activities || [],
+    initialPublishedSnapshot: plain.initialPublishedSnapshot as IPublishedBaselineSnapshot | undefined,
+    publishedAt: plain.publishedAt,
+    publishedBy: plain.publishedBy,
+    createdAt: plain.createdAt,
+    updatedAt: plain.updatedAt,
   }
 }
 

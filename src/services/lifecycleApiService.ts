@@ -131,9 +131,34 @@ export interface AdminUserItem {
   usnOrEmployeeId?: string
   department?: string
   semesterOrDesignation?: string
+  collegeName?: string
+  academicYear?: string
+  approvalStatus?: 'APPROVED' | 'PENDING_APPROVAL' | 'REJECTED'
+  requestedReason?: string
+  rejectionReason?: string
   isActive: boolean
   createdAt?: string
   lastLoginAt?: string
+}
+
+export interface FacultyInvitationItem {
+  id: string
+  tokenPreview: string
+  intendedEmail: string
+  institutionName?: string
+  department?: string
+  authorizedRole: 'faculty'
+  status: 'ACTIVE' | 'CONSUMED' | 'REVOKED' | 'EXPIRED'
+  expiresAt: string
+  consumedAt?: string
+  consumedByUserId?: string
+  revokedAt?: string
+  revokedByAdminId?: string
+  revocationReason?: string
+  createdByAdminId: string
+  createdByAdminName: string
+  note?: string
+  createdAt: string
 }
 
 export interface AdminOverviewResponse {
@@ -368,6 +393,7 @@ export const lifecycleApiService = {
     department?: string
     usnOrEmployeeId?: string
     semesterOrDesignation?: string
+    collegeName?: string
   }): Promise<AdminUserItem> {
     const res = await fetch(`${getAuthBase()}/admin/users`, {
       method: 'POST',
@@ -375,5 +401,63 @@ export const lifecycleApiService = {
       body: JSON.stringify(payload),
     })
     return parseJson<AdminUserItem>(res, 'Failed to provision user account.')
+  },
+
+  async listFacultyInvitations(): Promise<FacultyInvitationItem[]> {
+    const res = await fetch(`${getAuthBase()}/admin/faculty-invitations`, {
+      headers: getApiHeaders(),
+    })
+    return parseJson<FacultyInvitationItem[]>(res, 'Failed to load faculty invitations.')
+  },
+
+  async createFacultyInvitation(payload: {
+    intendedEmail: string
+    institutionName?: string
+    department?: string
+    expiresInHours?: number
+    note?: string
+  }): Promise<{
+    invitation: FacultyInvitationItem
+    invitationToken: string
+    invitePath: string
+  }> {
+    const res = await fetch(`${getAuthBase()}/admin/faculty-invitations`, {
+      method: 'POST',
+      headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    })
+    return parseJson(res, 'Failed to issue faculty invitation.')
+  },
+
+  async revokeFacultyInvitation(
+    invitationId: string,
+    reason?: string
+  ): Promise<FacultyInvitationItem> {
+    const res = await fetch(`${getAuthBase()}/admin/faculty-invitations/${invitationId}/revoke`, {
+      method: 'POST',
+      headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ reason }),
+    })
+    return parseJson<FacultyInvitationItem>(res, 'Failed to revoke faculty invitation.')
+  },
+
+  async listFacultyRequests(): Promise<AdminUserItem[]> {
+    const res = await fetch(`${getAuthBase()}/admin/faculty-requests`, {
+      headers: getApiHeaders(),
+    })
+    return parseJson<AdminUserItem[]>(res, 'Failed to load faculty access requests.')
+  },
+
+  async reviewFacultyRequest(
+    userId: string,
+    decision: 'APPROVE' | 'REJECT',
+    reason?: string
+  ): Promise<AdminUserItem> {
+    const res = await fetch(`${getAuthBase()}/admin/faculty-requests/${userId}/decision`, {
+      method: 'POST',
+      headers: getApiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ decision, reason }),
+    })
+    return parseJson<AdminUserItem>(res, 'Failed to review faculty access request.')
   },
 }

@@ -21,8 +21,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react'
-import Navbar from '../components/Navbar'
-import Footer from '../components/Footer'
+import AppShell from '../components/layout/AppShell'
 import { authService } from '../services/authService'
 import {
   finalLifecycleApiService,
@@ -92,6 +91,7 @@ const EMPTY_METADATA: FinalMetadataPayload = {
   category: 'Web Application',
   githubUrl: '',
   demoUrl: '',
+  backendDeploymentUrl: '',
   videoUrl: '',
   documentationUrl: '',
 }
@@ -189,15 +189,39 @@ const FinalCompletionPage: React.FC = () => {
     const draftSource =
       d.lifecycle.draftSubmission ||
       d.lifecycle.finalSubmissionRevisions[d.lifecycle.finalSubmissionRevisions.length - 1]
+    const pr = d.projectRepositoryRecord
     const initialMeta: FinalMetadataPayload = draftSource?.metadata
-      ? { ...EMPTY_METADATA, ...draftSource.metadata }
+      ? {
+          ...EMPTY_METADATA,
+          ...draftSource.metadata,
+          githubUrl: draftSource.metadata.githubUrl || pr?.githubUrl || '',
+          demoUrl: draftSource.metadata.demoUrl || pr?.demoUrl || '',
+          backendDeploymentUrl:
+            draftSource.metadata.backendDeploymentUrl || pr?.backendDeploymentUrl || '',
+          documentationUrl: draftSource.metadata.documentationUrl || pr?.documentationUrl || '',
+        }
       : {
           ...EMPTY_METADATA,
-          title: d.schedule.projectTitle,
+          title: pr?.title || d.schedule.projectTitle,
+          abstract: pr?.abstract || '',
+          problemStatement: pr?.problemStatement || '',
+          objectives: pr?.objectives || [],
+          proposedSolution: pr?.proposedSolution || '',
+          modules: pr?.modules || [],
+          technologyStack: pr?.technologyStack || [],
+          learningOutcomes:
+            pr?.learningOutcomes && pr.learningOutcomes.length > 0
+              ? pr.learningOutcomes
+              : pr?.expectedOutcomes || [],
           academicYear: d.schedule.academicYear,
           batch: d.schedule.batch || '',
           semester: d.schedule.semester || '',
           department: d.schedule.department,
+          category: pr?.category || '',
+          githubUrl: pr?.githubUrl || '',
+          demoUrl: pr?.demoUrl || '',
+          backendDeploymentUrl: pr?.backendDeploymentUrl || '',
+          documentationUrl: pr?.documentationUrl || '',
         }
     setMeta(initialMeta)
     setObjectivesText(joinLines(initialMeta.objectives))
@@ -502,10 +526,8 @@ const FinalCompletionPage: React.FC = () => {
     ['COMPLETION_APPROVED', 'PUBLICATION_DRAFT', 'PUBLISHED', 'UNPUBLISHED'].includes(lifecycleStatus)
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <Navbar />
-
-      <main className="flex-1 py-8 sm:py-10 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+    <AppShell noPadding>
+      <div className="py-8 sm:py-10 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Header & Project Selector */}
         <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -562,7 +584,12 @@ const FinalCompletionPage: React.FC = () => {
                 disabled={loadingList}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#6658FF]"
               >
-                {projects.length === 0 && <option value="">No active academic schedules found</option>}
+                {loadingList && projects.length === 0 && (
+                  <option value="">Loading assigned projects...</option>
+                )}
+                {!loadingList && projects.length === 0 && (
+                  <option value="">No active academic schedules found</option>
+                )}
                 {projects.map((p) => (
                   <option key={p.schedule.id} value={p.schedule.id}>
                     {p.schedule.projectTitle} — {STATUS_BADGE[p.lifecycleStatus].label} (
@@ -610,6 +637,42 @@ const FinalCompletionPage: React.FC = () => {
           <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-sm text-slate-500">
             Loading final lifecycle workspace...
           </div>
+        )}
+
+        {!loadingList && !loadingDetail && !detail && projects.length === 0 && (
+          <section className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-10 text-center space-y-4 shadow-xs">
+            <div className="w-12 h-12 rounded-2xl bg-[#6658FF]/10 text-[#6658FF] flex items-center justify-center mx-auto">
+              <Award className="w-6 h-6" />
+            </div>
+            <div className="max-w-lg mx-auto space-y-1.5">
+              <h2 className="text-lg font-bold text-[#0B192C]">
+                {isFacultyOrAdmin
+                  ? 'No Supervised Capstone Schedules Yet'
+                  : 'Your Capstone Schedule Has Not Been Initialized Yet'}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {isFacultyOrAdmin
+                  ? 'Approve a student proposal and initialize its academic schedule so final deliverables, guide completion reviews, and repository publication become available here.'
+                  : 'Submit your project registration and team for faculty approval. Once your guide initializes an academic schedule and mandatory activities are approved, your final submission checklist unlocks here.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link
+                to={isFacultyOrAdmin ? '/faculty-review' : '/project-registration'}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6658FF] hover:bg-[#5546FF] text-white text-xs font-bold shadow-xs transition-all"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{isFacultyOrAdmin ? 'Open Faculty Review' : 'Go to Projects & Teams'}</span>
+              </Link>
+              <Link
+                to="/workspace"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Open Project Workspace</span>
+              </Link>
+            </div>
+          </section>
         )}
 
         {!loadingDetail && detail && (
@@ -1016,13 +1079,30 @@ const FinalCompletionPage: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="font-bold text-slate-600 block mb-1">Demo / Walkthrough URL</label>
+                        <label className="font-bold text-slate-600 block mb-1">
+                          Frontend Deployment / Demo URL
+                        </label>
                         <input
                           type="url"
                           value={meta.demoUrl || ''}
                           disabled={!canEditSubmission}
                           onChange={(e) => setMeta({ ...meta, demoUrl: e.target.value })}
-                          placeholder="https://..."
+                          placeholder="https://your-app.netlify.app"
+                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="font-bold text-slate-600 block mb-1">
+                          Backend API Deployment URL (optional)
+                        </label>
+                        <input
+                          type="url"
+                          value={meta.backendDeploymentUrl || ''}
+                          disabled={!canEditSubmission}
+                          onChange={(e) =>
+                            setMeta({ ...meta, backendDeploymentUrl: e.target.value })
+                          }
+                          placeholder="https://your-api.onrender.com"
                           className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                         />
                       </div>
@@ -1180,8 +1260,11 @@ const FinalCompletionPage: React.FC = () => {
                         Faculty Final Completion Review
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Approving completion validates the academic submission (`COMPLETION_APPROVED`), distinct
-                        from activity approvals and distinct from repository publication.
+                        Approving completion validates the academic submission (
+                        <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[11px]">
+                          COMPLETION_APPROVED
+                        </code>
+                        ), distinct from activity approvals and distinct from repository publication.
                       </p>
                     </div>
 
@@ -1633,10 +1716,8 @@ const FinalCompletionPage: React.FC = () => {
             )}
           </>
         )}
-      </main>
-
-      <Footer />
-    </div>
+      </div>
+    </AppShell>
   )
 }
 
