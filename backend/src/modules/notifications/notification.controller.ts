@@ -30,6 +30,15 @@ const ManualRunSchema = z.object({
     .optional(),
 })
 
+const BroadcastSchema = z.object({
+  scheduleId: z.string().trim().min(1, 'Select a target project schedule or ALL.'),
+  title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(140),
+  message: z.string().trim().min(5, 'Announcement message must be at least 5 characters.').max(1500),
+  category: z
+    .enum(['ACTIVITY', 'WEEKLY_REPORT', 'SUBMISSION', 'REVIEW', 'SCHEDULE', 'PUBLICATION'])
+    .optional(),
+})
+
 export const NotificationController = {
   async listNotifications(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -143,6 +152,16 @@ export const NotificationController = {
         triggerSource: 'MANUAL',
       })
       res.json({ success: true, data: result })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  async broadcastAnnouncement(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = BroadcastSchema.parse(req.body)
+      const data = await academicNotificationService.broadcastAnnouncement(req.user!, parsed)
+      res.status(201).json({ success: true, data })
     } catch (err) {
       next(err)
     }

@@ -22,8 +22,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import Footer from '../components/Footer'
-import Navbar from '../components/Navbar'
+import AppShell from '../components/layout/AppShell'
 import {
   activitySubmissionApiService,
   type ActivitySubmissionStatus,
@@ -254,6 +253,21 @@ export const FacultyReviewPage: React.FC = () => {
     }
   }
 
+  const handlePublishScheduleInline = async (scheduleId: string) => {
+    setIsSaving(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+    try {
+      await scheduleApiService.publishSchedule(scheduleId)
+      setSuccessMsg('Schedule published! Student activities and weekly reports are now unlocked.')
+      await loadData()
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to publish schedule.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const handleDecision = async (
     outcome: 'UNDER_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED'
   ) => {
@@ -330,26 +344,22 @@ export const FacultyReviewPage: React.FC = () => {
 
   if (!isFacultyOrAdmin) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-between">
-        <div>
-          <Navbar />
-          <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-3xl border border-slate-200 text-center space-y-3">
-            <ShieldCheck className="w-8 h-8 text-rose-500 mx-auto" />
-            <h1 className="text-lg font-bold text-[#0B192C]">Faculty Review Access Required</h1>
-            <p className="text-sm text-slate-500">
-              Only authorized faculty guides and academic administrators can inspect student submissions
-              and record official academic review decisions.
-            </p>
-            <Link
-              to="/activity-tracker"
-              className="inline-block px-4 py-2 rounded-xl bg-[#6658FF] text-white text-xs font-bold"
-            >
-              Return to Student Activity Tracker
-            </Link>
-          </div>
+      <AppShell>
+        <div className="max-w-xl mx-auto my-12 p-8 cph-card rounded-2xl text-center space-y-3">
+          <ShieldCheck className="w-8 h-8 text-rose-500 mx-auto" />
+          <h1 className="text-lg font-bold text-[#0B192C]">Faculty Review Access Required</h1>
+          <p className="text-sm text-slate-500">
+            Only authorized faculty guides and academic administrators can inspect student submissions
+            and record official academic review decisions.
+          </p>
+          <Link
+            to="/activity-tracker"
+            className="inline-block px-4 py-2 rounded-xl bg-[#6658FF] text-white text-xs font-bold"
+          >
+            Return to Student Activity Tracker
+          </Link>
         </div>
-        <Footer />
-      </div>
+      </AppShell>
     )
   }
 
@@ -360,11 +370,8 @@ export const FacultyReviewPage: React.FC = () => {
       : null
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-800 antialiased flex flex-col justify-between">
-      <div>
-        <Navbar />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 py-8 sm:py-10 space-y-6">
+    <AppShell>
+      <div className="space-y-6">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
             <div>
@@ -372,10 +379,10 @@ export const FacultyReviewPage: React.FC = () => {
                 <FileCheck className="w-3.5 h-3.5" />
                 <span>Faculty Review & Approval Workspace</span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-[#0B192C] tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 dark:text-zinc-50 tracking-tight">
                 {detail ? detail.activity.title : 'Assigned Project Submissions & Reports'}
               </h1>
-              <p className="text-sm text-slate-600 mt-1">
+              <p className="text-sm text-slate-600 dark:text-zinc-400 mt-1">
                 {detail
                   ? `${detail.project.projectTitle} • Activity #${detail.activity.sequenceNumber}`
                   : 'Inspect evidence submitted by assigned student teams, compare revisions, request changes, or approve work.'}
@@ -741,14 +748,14 @@ export const FacultyReviewPage: React.FC = () => {
                ===================================================== */
             <div className="space-y-6">
               {/* View Switcher: Activity Submissions vs Weekly Reports */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setActiveView('SUBMISSIONS')}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                     activeView === 'SUBMISSIONS'
-                      ? 'bg-[#6658FF] text-white border-[#6658FF]'
-                      : 'bg-white text-slate-700 border-slate-200'
+                      ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-50 shadow-2xs border border-slate-200/80 dark:border-zinc-700'
+                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 border border-transparent'
                   }`}
                 >
                   <FileCheck className="w-3.5 h-3.5" />
@@ -757,10 +764,10 @@ export const FacultyReviewPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveView('WEEKLY_REPORTS')}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                     activeView === 'WEEKLY_REPORTS'
-                      ? 'bg-[#6658FF] text-white border-[#6658FF]'
-                      : 'bg-white text-slate-700 border-slate-200'
+                      ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-50 shadow-2xs border border-slate-200/80 dark:border-zinc-700'
+                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 border border-transparent'
                   }`}
                 >
                   <ClipboardList className="w-3.5 h-3.5" />
@@ -769,10 +776,10 @@ export const FacultyReviewPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveView('PROPOSALS')}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                     activeView === 'PROPOSALS'
-                      ? 'bg-[#6658FF] text-white border-[#6658FF]'
-                      : 'bg-white text-slate-700 border-slate-200'
+                      ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-zinc-50 shadow-2xs border border-slate-200/80 dark:border-zinc-700'
+                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 border border-transparent'
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
@@ -1189,16 +1196,35 @@ export const FacultyReviewPage: React.FC = () => {
                                 </div>
                               )}
                               {active.schedule && (
-                                <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
-                                  <span className="font-bold text-slate-700">
-                                    Schedule Linked ({active.schedule.status})
-                                  </span>
-                                  <Link
-                                    to="/academic-schedule"
-                                    className="font-bold text-[#6658FF] hover:underline"
-                                  >
-                                    Open Schedule Manager &rarr;
-                                  </Link>
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-slate-700">
+                                      Schedule Linked ({active.schedule.status})
+                                    </span>
+                                    {active.schedule.status !== 'PUBLISHED' && (
+                                      <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                                        Publish to unlock student tracking
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    {active.schedule.status !== 'PUBLISHED' && (
+                                      <button
+                                        type="button"
+                                        disabled={isSaving}
+                                        onClick={() => handlePublishScheduleInline(active.schedule!.id)}
+                                        className="px-3 py-1 rounded-lg bg-[#6658FF] hover:bg-[#5346E8] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                      >
+                                        Publish Schedule to Team
+                                      </button>
+                                    )}
+                                    <Link
+                                      to="/academic-schedule"
+                                      className="font-bold text-[#6658FF] hover:underline text-xs"
+                                    >
+                                      Open Schedule Manager &rarr;
+                                    </Link>
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1212,8 +1238,6 @@ export const FacultyReviewPage: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
-
       {previewFile && (
         <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
@@ -1233,9 +1257,7 @@ export const FacultyReviewPage: React.FC = () => {
           </div>
         </div>
       )}
-
-      <Footer />
-    </div>
+    </AppShell>
   )
 }
 

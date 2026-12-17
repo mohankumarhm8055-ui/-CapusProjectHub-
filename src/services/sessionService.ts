@@ -6,6 +6,17 @@
 
 export type AuthenticatedRole = 'student' | 'faculty' | 'admin'
 
+export type FacultyApprovalStatus = 'APPROVED' | 'PENDING_APPROVAL' | 'REJECTED'
+
+export interface UserProfileStatus {
+  isComplete: boolean
+  projectEligible: boolean
+  completedCount: number
+  totalCount: number
+  percentage: number
+  missingFields: string[]
+}
+
 export interface AuthenticatedUser {
   id: string
   email: string
@@ -15,6 +26,11 @@ export interface AuthenticatedUser {
   department?: string
   semesterOrDesignation?: string
   collegeName?: string
+  academicYear?: string
+  areasOfExpertise?: string[]
+  approvalStatus?: FacultyApprovalStatus
+  academicProfileCompleted?: boolean
+  profileStatus?: UserProfileStatus
   isActive?: boolean
 }
 
@@ -82,6 +98,15 @@ export function getApiBaseUrl(): string {
     return 'http://127.0.0.1:5000'
   }
   return ''
+}
+
+export function resolveBackendAssetUrl(url?: string): string {
+  if (!url) return ''
+  if (url.startsWith('/api/')) {
+    const base = getApiBaseUrl()
+    return base ? `${base}${url}` : url
+  }
+  return url
 }
 
 export function getApiHeaders(

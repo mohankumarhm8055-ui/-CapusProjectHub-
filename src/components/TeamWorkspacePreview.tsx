@@ -12,31 +12,32 @@ import {
   AlertCircle,
   Plus,
 } from 'lucide-react'
+import { getAvatarFallback } from '../utils/visualFallbacks'
 
 export const TeamWorkspacePreview: React.FC = () => {
   const teamMembers = [
     {
       name: 'Aarav Sharma',
       role: 'Team Lead',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+      avatar: getAvatarFallback('Aarav Sharma'),
       isLeader: true,
     },
     {
       name: 'Priya Patel',
       role: 'Frontend Eng.',
-      avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
+      avatar: getAvatarFallback('Priya Patel'),
       isLeader: false,
     },
     {
       name: 'Rohan Verma',
       role: 'Backend Eng.',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+      avatar: getAvatarFallback('Rohan Verma'),
       isLeader: false,
     },
     {
       name: 'Sneha Kulkarni',
       role: 'UI/UX Designer',
-      avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=150&auto=format&fit=crop&q=80',
+      avatar: getAvatarFallback('Sneha Kulkarni'),
       isLeader: false,
     },
   ]
@@ -220,7 +221,7 @@ export const TeamWorkspacePreview: React.FC = () => {
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <img
-                    src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80"
+                    src={getAvatarFallback('Rohan Verma')}
                     alt="Rohan Verma"
                     className="w-4 h-4 rounded-full object-cover"
                     title="Rohan Verma"
@@ -245,7 +246,7 @@ export const TeamWorkspacePreview: React.FC = () => {
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <img
-                    src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=100&auto=format&fit=crop&q=80"
+                    src={getAvatarFallback('Sneha Kulkarni')}
                     alt="Sneha Kulkarni"
                     className="w-4 h-4 rounded-full object-cover"
                     title="Sneha Kulkarni"
@@ -297,7 +298,7 @@ export const TeamWorkspacePreview: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <div className="relative">
                     <img
-                      src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
+                      src={getAvatarFallback('Aarav Sharma')}
                       alt="Aarav Sharma"
                       className="w-4 h-4 rounded-full object-cover ring-1 ring-[#6658FF]"
                       title="Aarav Sharma (Team Leader)"
@@ -324,7 +325,7 @@ export const TeamWorkspacePreview: React.FC = () => {
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <img
-                    src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=100&auto=format&fit=crop&q=80"
+                    src={getAvatarFallback('Priya Patel')}
                     alt="Priya Patel"
                     className="w-4 h-4 rounded-full object-cover"
                     title="Priya Patel"
@@ -369,7 +370,7 @@ export const TeamWorkspacePreview: React.FC = () => {
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <img
-                    src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80"
+                    src={getAvatarFallback('Rohan Verma')}
                     alt="Rohan Verma"
                     className="w-4 h-4 rounded-full object-cover"
                     title="Rohan Verma"
@@ -396,7 +397,7 @@ export const TeamWorkspacePreview: React.FC = () => {
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <img
-                    src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
+                    src={getAvatarFallback('Aarav Sharma')}
                     alt="Aarav Sharma"
                     className="w-4 h-4 rounded-full object-cover"
                     title="Aarav Sharma"

@@ -30,7 +30,7 @@ export interface ProjectTeamDocument extends Document, Omit<IProjectTeam, 'id'> 
 const ProjectTeamSchema = new Schema<ProjectTeamDocument>(
   {
     name: { type: String, required: true, trim: true },
-    projectId: { type: String, required: true, index: true },
+    projectId: { type: String, required: true },
     ownerId: { type: String, required: true, index: true },
     facultyGuideId: { type: String, index: true },
     facultyGuideName: { type: String, trim: true },
@@ -49,6 +49,14 @@ const ProjectTeamSchema = new Schema<ProjectTeamDocument>(
 
 ProjectTeamSchema.index({ 'members.studentId': 1, status: 1 })
 ProjectTeamSchema.index({ projectId: 1, status: 1 })
+ProjectTeamSchema.index(
+  { projectId: 1 },
+  {
+    unique: true,
+    name: 'uniq_active_project_team',
+    partialFilterExpression: { status: { $in: ['ACTIVE', 'LOCKED'] } },
+  }
+)
 
 export const MongoProjectTeamModel =
   mongoose.models.ProjectTeam ||
@@ -86,8 +94,18 @@ export const inMemoryProjectTeamStore: IProjectTeam[] = []
 export const ProjectTeamRepository = {
   async create(data: Omit<IProjectTeam, 'id' | 'createdAt' | 'updatedAt'>): Promise<IProjectTeam> {
     if (isMongoConnected()) {
-      const doc = await MongoProjectTeamModel.create(data)
-      return mapTeamDoc(doc)
+      try {
+        const doc = await MongoProjectTeamModel.create(data)
+        return mapTeamDoc(doc)
+      } catch (err) {
+        if ((err as { code?: number } | null)?.code === 11000) {
+          throw Object.assign(new Error('An active team already exists for this project.'), {
+            statusCode: 409,
+            code: 'TEAM_ALREADY_EXISTS',
+          })
+        }
+        throw err
+      }
     }
     assertPersistenceAvailable('project teams')
     const now = new Date()

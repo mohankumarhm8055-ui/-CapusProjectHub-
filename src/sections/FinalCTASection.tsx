@@ -13,11 +13,11 @@ export const FinalCTASection: React.FC<FinalCTASectionProps> = ({
   return (
     <section
       id="final-cta"
-      className="relative w-full py-24 sm:py-32 lg:py-36 bg-gradient-to-b from-[#FAF9FF] via-[#EEF3F8] to-[#E3EBF5] border-t border-slate-200/80 overflow-hidden"
+      className="relative w-full py-24 sm:py-32 lg:py-36 bg-gradient-to-b from-[#FAF9FF] via-[#EEF3F8] to-[#E3EBF5] dark:from-[#09090B] dark:via-[#0D0D12] dark:to-[#111116] border-t border-slate-200/80 dark:border-zinc-800 overflow-hidden"
     >
       {/* Subtle Background Typographic Watermark (Restrained & Editorial) */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden">
-        <span className="font-serif font-black text-[130px] sm:text-[200px] md:text-[260px] lg:text-[320px] text-slate-900/[0.03] tracking-tighter leading-none whitespace-nowrap">
+        <span className="font-serif font-black text-[130px] sm:text-[200px] md:text-[260px] lg:text-[320px] text-slate-900/[0.03] dark:text-white/[0.03] tracking-tighter leading-none whitespace-nowrap">
           INNOVATE
         </span>
       </div>

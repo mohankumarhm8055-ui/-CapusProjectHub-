@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Calendar,
   Tag,
@@ -21,6 +21,7 @@ import {
   BookOpen,
   ArrowLeft,
   GraduationCap,
+  GitFork,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
@@ -30,9 +31,12 @@ import ProjectCommunitySection from '../components/ProjectCommunitySection'
 import RelatedProjectsCarousel from '../components/RelatedProjectsCarousel'
 import { DEMO_PROJECTS, INITIAL_COMMENTS } from '../data/mockProjects'
 import { repositoryService } from '../services/repositoryService'
+import { continuityApiService, type PublicContinuityEnvelope } from '../services/continuityApiService'
+import { PublicContinuityDossierSection } from '../components/PublicContinuityDossierSection'
 import { authService } from '../services/authService'
-import { finalLifecycleApiService } from '../services/finalLifecycleApiService'
+import { resolveBackendAssetUrl } from '../services/sessionService'
 import IdeaSimilarityModal from '../components/ai-mentor/IdeaSimilarityModal'
+import { getAvatarFallback, getProjectCoverFallback } from '../utils/visualFallbacks'
 import type { Project, TechCategory } from '../types/project'
 
 const GithubIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -53,13 +57,18 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
   isAuthenticated,
 }) => {
   const { projectId } = useParams<{ projectId: string }>()
-  const effectiveIsAuthenticated = Boolean(isAuthenticated || authService.getCurrentUser())
+  const navigate = useNavigate()
+  const currentUser = authService.getCurrentUser()
+  const effectiveIsAuthenticated = Boolean(isAuthenticated || currentUser)
+  const isStudentViewer = !effectiveIsAuthenticated || currentUser?.role === 'student'
 
-  const [liveProject, setLiveProject] = useState<Project | null>(null)
+  const mockMatch = DEMO_PROJECTS.find((p) => p.id === projectId) || null
+  const [liveProject, setLiveProject] = useState<Project | null>(mockMatch)
+  const [publicContinuity, setPublicContinuity] = useState<PublicContinuityEnvelope | null>(null)
   const [relatedCatalog, setRelatedCatalog] = useState<Project[]>(DEMO_PROJECTS)
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [docNotice, setDocNotice] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [isLoading, setIsLoading] = useState<boolean>(!mockMatch)
   const [isIdeaModalOpen, setIsIdeaModalOpen] = useState<boolean>(false)
 
   // Lightbox & Team modal state
@@ -67,21 +76,31 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
   const [lightboxIndex, setLightboxIndex] = useState(0)
   const [teamModalOpen, setTeamModalOpen] = useState(false)
 
+  const [prevProjectId, setPrevProjectId] = useState(projectId)
+  if (projectId !== prevProjectId) {
+    setPrevProjectId(projectId)
+    setLiveProject(mockMatch)
+    setPublicContinuity(null)
+    setFetchError(null)
+    setDocNotice(null)
+    setIsLoading(!mockMatch)
+  }
+
   // Scroll to top on page load and fetch project data
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
-    if (!projectId) return
+    if (!projectId || mockMatch) return
 
-    const mock = DEMO_PROJECTS.find((p) => p.id === projectId)
-    if (mock) {
-      setLiveProject(mock)
-      setIsLoading(false)
-      return
-    }
+    let cancelled = false
+    continuityApiService
+      .getPublicContinuityDossier(projectId)
+      .then((env) => {
+        if (!cancelled) setPublicContinuity(env)
+      })
+      .catch(() => {
+        if (!cancelled) setPublicContinuity(null)
+      })
 
-    // Attempt to fetch from real backend repository
-    setFetchError(null)
-    setDocNotice(null)
     repositoryService
       .getProjectById(projectId)
       .then((repo) => {
@@ -94,10 +113,14 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
           problemStatement: repo.problemStatement,
           objectives: repo.objectives || [],
           proposedSolution: repo.proposedSolution || repo.solution || '',
-          coverImage:
-            repo.screenshots?.[0]?.url ||
-            'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=800&q=80',
-          screenshots: (repo.screenshots || []).map((s, idx) => ({ id: String(idx), url: s.url, caption: s.caption || '' })),
+          coverImage: repo.screenshots?.[0]?.url
+            ? resolveBackendAssetUrl(repo.screenshots[0].url)
+            : getProjectCoverFallback(repo.title, repo.category || repo.department),
+          screenshots: (repo.screenshots || []).map((s, idx) => ({
+            id: String(idx),
+            url: resolveBackendAssetUrl(s.url),
+            caption: s.caption || '',
+          })),
           category: repo.category || repo.department || 'Software Engineering',
           department: repo.department,
           academicYear: repo.academicYear,
@@ -115,10 +138,21 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
             prerequisites: [],
           },
           modules: repo.modules || [],
-          architecture: repo.architecture,
-          reportDocuments: repo.reportDocuments || [],
+          architecture: repo.architecture
+            ? {
+                ...repo.architecture,
+                diagramUrl: repo.architecture.diagramUrl
+                  ? resolveBackendAssetUrl(repo.architecture.diagramUrl)
+                  : undefined,
+              }
+            : undefined,
+          reportDocuments: (repo.reportDocuments || []).map((d: any) => ({
+            ...d,
+            fileUrl: resolveBackendAssetUrl(d.fileUrl),
+          })),
           githubUrl: repo.githubUrl,
           liveDemoUrl: repo.demoUrl,
+          backendDeploymentUrl: repo.backendDeploymentUrl,
           documentationUrl: repo.documentationUrl,
           videoUrl: repo.videoUrl,
           learningOutcomes: repo.learningOutcomes || [],
@@ -128,7 +162,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
             id: m.studentId || String(idx),
             studentId: m.studentId,
             name: m.name,
-            profileImage: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+            profileImage: getAvatarFallback(m.name),
             role: m.role || 'Contributor',
             department: m.department || repo.department,
             semester: repo.semester || 'Recorded in Dossier',
@@ -143,7 +177,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
             name: repo.facultyGuide?.name || 'Assigned Faculty',
             designation: repo.facultyGuide?.designation || 'Faculty Mentor',
             department: repo.facultyGuide?.department || repo.department,
-            profileImage: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&q=80',
+            profileImage: getAvatarFallback(repo.facultyGuide?.name || 'Faculty Guide'),
           },
           approvalStatus:
             repo.verificationStatus === 'VERIFIED_HISTORICAL'
@@ -151,86 +185,63 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
               : repo.verificationStatus === 'FACULTY_APPROVED'
               ? 'Faculty Approved'
               : 'Pending Review',
-          likesCount: 0,
-          commentsCount: 0,
+          likesCount: repo.likesCount ?? 0,
+          bookmarksCount: repo.bookmarksCount ?? 0,
+          commentsCount: repo.commentsCount ?? 0,
+          isLiked: Boolean(repo.isLiked),
+          isBookmarked: Boolean(repo.isBookmarked),
+          backendComments: repo.comments || [],
           createdAt: repo.createdAt || '2025-01-01T00:00:00.000Z',
           sourceType: repo.sourceType,
           verificationStatus: repo.verificationStatus,
         }
-        setLiveProject(adapted)
+        if (!cancelled) {
+          setLiveProject(adapted)
 
-        if (authService.getCurrentUser()) {
-          const protectedUrls = [
-            ...(adapted.screenshots || []).map((s: any) => s.url),
-            adapted.coverImage,
-          ].filter(
-            (u: string) =>
-              typeof u === 'string' && u.startsWith('/api/final-lifecycle/published-files/')
-          )
-          if (protectedUrls.length > 0) {
-            Promise.all(
-              Array.from(new Set<string>(protectedUrls)).map(async (origUrl) => {
-                try {
-                  const blobUrl = await finalLifecycleApiService.fetchAuthenticatedAssetBlobUrl(origUrl, false)
-                  return [origUrl, blobUrl] as const
-                } catch {
-                  return [origUrl, origUrl] as const
-                }
-              })
-            ).then((entries) => {
-              const urlMap = new Map(entries)
-              setLiveProject((prev: any) =>
-                prev && prev.id === adapted.id
-                  ? {
-                      ...prev,
-                      coverImage: urlMap.get(prev.coverImage) || prev.coverImage,
-                      screenshots: (prev.screenshots || []).map((s: any) => ({
-                        ...s,
-                        url: urlMap.get(s.url) || s.url,
-                      })),
-                    }
-                  : prev
-              )
+          // Load related catalog records from live repository
+          repositoryService
+            .searchProjects({ limit: 6 })
+            .then((listRes) => {
+              if (!cancelled && listRes.projects.length > 0) {
+                setRelatedCatalog(
+                  listRes.projects.map((p) => ({
+                    ...adapted,
+                    id: p.id,
+                    title: p.title,
+                    slug: p.slug,
+                    description: p.abstract || p.problemStatement,
+                    category: (p.category as any) || p.department || 'Software Engineering',
+                    department: p.department,
+                    academicYear: p.academicYear,
+                    coverImage: p.screenshots?.[0]?.url
+                      ? resolveBackendAssetUrl(p.screenshots[0].url)
+                      : getProjectCoverFallback(p.title, p.category || p.department),
+                    technologies: (p.technologyStack || []).map((t) => ({ name: t.name, category: 'Frontend' as const })),
+                  }))
+                )
+              }
             })
-          }
+            .catch(() => {})
         }
-
-        // Load related catalog records from live repository
-        repositoryService
-          .searchProjects({ limit: 6 })
-          .then((listRes) => {
-            if (listRes.projects.length > 0) {
-              setRelatedCatalog(
-                listRes.projects.map((p) => ({
-                  ...adapted,
-                  id: p.id,
-                  title: p.title,
-                  slug: p.slug,
-                  description: p.abstract || p.problemStatement,
-                  category: (p.category as any) || p.department || 'Software Engineering',
-                  department: p.department,
-                  academicYear: p.academicYear,
-                  coverImage:
-                    p.screenshots?.[0]?.url ||
-                    'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=800&q=80',
-                  technologies: (p.technologyStack || []).map((t) => ({ name: t.name, category: 'Frontend' as const })),
-                }))
-              )
-            }
-          })
-          .catch(() => {})
       })
       .catch((err: any) => {
+        if (cancelled) return
         setLiveProject(null)
         setFetchError(
           err?.message ||
             (!authService.getCurrentUser()
-              ? 'Sign in to view full verified project repository dossiers.'
+              ? 'This project record is private or awaits guide approval. Sign in as an authorized team member, guide, or admin to view.'
               : 'The requested project repository record could not be found or is restricted.')
         )
       })
-      .finally(() => setIsLoading(false))
-  }, [projectId])
+      .finally(() => {
+        if (!cancelled) setIsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [mockMatch, projectId])
 
   const project = liveProject
 
@@ -279,7 +290,38 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
     return acc
   }, {} as Record<TechCategory, string[]>)
 
-  const comments = INITIAL_COMMENTS[project.id] || []
+  const isDemoProject = Boolean(projectId && DEMO_PROJECTS.some((p) => p.id === projectId))
+  const backendCommentsRaw = (project as any).backendComments as
+    | Array<any>
+    | undefined
+  const comments = isDemoProject
+    ? INITIAL_COMMENTS[project.id] || []
+    : (backendCommentsRaw || []).map((c: any) => ({
+        id: c.id,
+        projectId: c.projectId || project.id,
+        userId: c.userId,
+        userName: c.userName,
+        userRole: c.userRole,
+        userAvatar: getAvatarFallback(c.userName),
+        content: c.content,
+        likesCount: c.likesCount ?? 0,
+        isLiked: Boolean(c.isLiked),
+        createdAt: c.createdAt ? new Date(c.createdAt).toLocaleDateString() : 'Recently',
+        updatedAt: c.updatedAt ? `Edited ${new Date(c.updatedAt).toLocaleDateString()}` : undefined,
+        replies: (c.replies || []).map((r: any) => ({
+          id: r.id,
+          projectId: r.projectId || project.id,
+          parentCommentId: c.id,
+          userId: r.userId,
+          userName: r.userName,
+          userRole: r.userRole,
+          userAvatar: getAvatarFallback(r.userName),
+          content: r.content,
+          likesCount: r.likesCount ?? 0,
+          isLiked: Boolean(r.isLiked),
+          createdAt: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : 'Recently',
+        })),
+      }))
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-800 antialiased flex flex-col justify-between selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
@@ -344,13 +386,45 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 {project.title}
               </h1>
 
-              <button
-                onClick={() => setIsIdeaModalOpen(true)}
-                className="self-start lg:self-center inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-bold shadow-xs hover:shadow-indigo-500/20 hover:scale-[1.02] transition-all cursor-pointer shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>Compare With My Idea</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-center shrink-0">
+                {!isDemoProject && publicContinuity && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!effectiveIsAuthenticated) {
+                        if (onSignInClick) {
+                          onSignInClick()
+                        } else {
+                          navigate('/signin')
+                        }
+                      } else if (currentUser?.role === 'student') {
+                        navigate(`/reproductions?targetProjectId=${encodeURIComponent(project.id)}`)
+                      } else {
+                        navigate('/reproductions')
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B192C] text-white text-xs font-bold shadow-xs hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <GitFork className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>
+                      {!effectiveIsAuthenticated
+                        ? 'Sign In to Attempt Reproduction'
+                        : isStudentViewer
+                        ? 'Attempt Reproduction'
+                        : 'Reproduction Challenges'}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsIdeaModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-bold shadow-xs hover:shadow-indigo-500/20 hover:scale-[1.02] transition-all cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Compare With My Idea</span>
+                </button>
+              </div>
             </div>
 
             {/* Subtitle / Short Description */}
@@ -442,20 +516,44 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                     <span>Demo Link N/A</span>
                   </span>
                 )}
+
+                {project.backendDeploymentUrl && (
+                  <a
+                    href={project.backendDeploymentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                  >
+                    <Terminal className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Backend API</span>
+                    <ExternalLink className="w-3 h-3 text-emerald-600" />
+                  </a>
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Demonstration Disclaimer Callout Banner */}
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 pt-6">
-          <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-start gap-3 text-xs sm:text-sm text-amber-900 leading-relaxed font-medium">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <p>
-              <strong>Academic Demonstration Showcase:</strong> This record is an illustrative capstone example in the CampusProjectHub demonstration catalog. External repository links and documentation previews demonstrate platform capabilities.
-            </p>
+        {/* Provenance Callout Banner: differentiate illustrative demo vs verified institutional repository records */}
+        {isDemoProject ? (
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 pt-6">
+            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-start gap-3 text-xs sm:text-sm text-amber-900 leading-relaxed font-medium">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p>
+                <strong>Sample Offline Showcase:</strong> Showing illustrative demonstration metadata because the live repository server is offline or unreachable.
+              </p>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 pt-6">
+            <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 flex items-center gap-3 text-xs text-emerald-900 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <p>
+                <strong>Verified Institutional Record:</strong> Published capstone record stored in the CampusProjectHub repository with private student contact info protected.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Main Content Showcase Layout */}
         <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 py-8 sm:py-12">
@@ -470,11 +568,15 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                       Project Screenshots & Previews
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Click any screenshot to open the high-resolution lightbox.
+                      {project.screenshots.length > 0
+                        ? 'Click any screenshot to open the high-resolution lightbox.'
+                        : 'Architectural cover preview generated for this repository record.'}
                     </p>
                   </div>
                   <span className="text-xs font-mono text-slate-400">
-                    {project.screenshots.length} Screenshots
+                    {project.screenshots.length > 0
+                      ? `${project.screenshots.length} Screenshot${project.screenshots.length === 1 ? '' : 's'}`
+                      : 'Architecture Cover'}
                   </span>
                 </div>
 
@@ -490,6 +592,10 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                     src={project.screenshots[0]?.url || project.coverImage}
                     alt={project.screenshots[0]?.caption || project.title}
                     className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null
+                      e.currentTarget.src = getProjectCoverFallback(project.title, project.category)
+                    }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
                   <div className="absolute bottom-4 left-4 right-4 text-white text-xs sm:text-sm font-medium">
@@ -514,7 +620,15 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                           idx === 0 ? 'border-[#6658FF]' : 'border-transparent'
                         }`}
                       >
-                        <img src={s.url} alt={s.caption} className="w-full h-full object-cover" />
+                        <img
+                          src={s.url}
+                          alt={s.caption}
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null
+                            e.currentTarget.src = getProjectCoverFallback(project.title, project.category)
+                          }}
+                        />
                         <div className="absolute inset-0 bg-black/20 hover:bg-transparent transition-colors" />
                       </div>
                     ))}
@@ -689,15 +803,29 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 </div>
               </div>
 
-              {/* Section I: YouTube-Style Community Interaction (Likes + Comments) */}
+              {/* Section H2: Public Continuity Dossier (Sanitized Passport, Decisions & Reproduction Outcomes) */}
+              {!isDemoProject && publicContinuity && (
+                <PublicContinuityDossierSection
+                  projectId={project.id}
+                  envelope={publicContinuity}
+                  canAttemptReproduction={Boolean(effectiveIsAuthenticated && currentUser?.role === 'student')}
+                />
+              )}
+
+              {/* Section I: Community Interaction (Persisted Likes, Bookmarks & Comments) */}
               <ProjectCommunitySection
+                key={project.id}
                 projectId={project.id}
                 initialLikesCount={project.likesCount}
+                initialIsLiked={Boolean(project.isLiked)}
+                initialIsBookmarked={Boolean(project.isBookmarked)}
+                initialBookmarksCount={project.bookmarksCount ?? 0}
                 initialComments={comments}
                 onRequireAuth={() => {
                   if (onSignUpClick) onSignUpClick()
                 }}
                 isAuthenticated={effectiveIsAuthenticated}
+                isDemoRecord={isDemoProject}
               />
             </div>
 
@@ -829,36 +957,14 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                   Academic project report documents and technical references attached to this repository record.
                 </p>
                 {(project as any).reportDocuments && (project as any).reportDocuments.length > 0 && (project as any).reportDocuments[0]?.fileUrl ? (
-                  String((project as any).reportDocuments[0].fileUrl).startsWith('/api/final-lifecycle/published-files/') ? (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const blobUrl = await finalLifecycleApiService.fetchAuthenticatedAssetBlobUrl(
-                            (project as any).reportDocuments[0].fileUrl,
-                            false
-                          )
-                          window.open(blobUrl, '_blank', 'noopener,noreferrer')
-                        } catch (err) {
-                          setDocNotice(
-                            err instanceof Error ? err.message : 'Sign in to access approved project report documents.'
-                          )
-                        }
-                      }}
-                      className="block text-center w-full py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-[#2563EB] to-[#6658FF] hover:from-[#1D4ED8] hover:to-[#5546FF] transition-all shadow-xs cursor-pointer"
-                    >
-                      Open Approved Report ({(project as any).reportDocuments[0].title || 'PDF'})
-                    </button>
-                  ) : (
-                    <a
-                      href={(project as any).reportDocuments[0].fileUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block text-center w-full py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-[#2563EB] to-[#6658FF] hover:from-[#1D4ED8] hover:to-[#5546FF] transition-all shadow-xs"
-                    >
-                      Open Archived Report ({(project as any).reportDocuments[0].title || 'PDF'})
-                    </a>
-                  )
+                  <a
+                    href={(project as any).reportDocuments[0].fileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-center w-full py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-[#2563EB] to-[#6658FF] hover:from-[#1D4ED8] hover:to-[#5546FF] transition-all shadow-xs"
+                  >
+                    Open Approved Report ({(project as any).reportDocuments[0].title || 'PDF'})
+                  </a>
                 ) : project.documentationUrl ? (
                   <a
                     href={project.documentationUrl}

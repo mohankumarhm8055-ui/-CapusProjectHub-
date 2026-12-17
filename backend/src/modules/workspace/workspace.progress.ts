@@ -19,6 +19,7 @@ export function calculateProjectProgressAndHealth(params: {
   const { project, tasks, schedule, submissions, weeklyReports } = params
   const todayIso = params.todayIso || new Date().toISOString().slice(0, 10)
   const in7DaysIso = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10)
+  const in30DaysIso = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10)
 
   const totalTasks = tasks.length
   const completedTasks = tasks.filter((t) => t.status === 'COMPLETED').length
@@ -35,15 +36,18 @@ export function calculateProjectProgressAndHealth(params: {
   const overdueCriticalTasks = overdueTaskItems.filter((t) => t.priority === 'CRITICAL').length
 
   const activities = schedule?.activities || []
+  const approvedActivityIds = new Set(
+    submissions.filter((s) => s.status === 'APPROVED').map((s) => s.activityId)
+  )
+  const isMilestoneCompleted = (a: (typeof activities)[number]) =>
+    a.facultyReviewStatus === 'APPROVED' ||
+    a.activityStatus === 'COMPLETED' ||
+    approvedActivityIds.has(a.activityId)
+
   const totalMilestones = activities.length
-  const completedMilestones = activities.filter(
-    (a) => a.facultyReviewStatus === 'APPROVED' || a.activityStatus === 'COMPLETED'
-  ).length
+  const completedMilestones = activities.filter(isMilestoneCompleted).length
   const overdueMilestones = activities.filter(
-    (a) =>
-      a.deadline < todayIso &&
-      a.facultyReviewStatus !== 'APPROVED' &&
-      a.activityStatus !== 'COMPLETED'
+    (a) => a.deadline < todayIso && !isMilestoneCompleted(a)
   ).length
 
   const pendingSubmissionReviews = submissions.filter(
@@ -83,11 +87,7 @@ export function calculateProjectProgressAndHealth(params: {
     }
   }
   for (const a of activities) {
-    if (
-      a.facultyReviewStatus !== 'APPROVED' &&
-      a.activityStatus !== 'COMPLETED' &&
-      a.deadline <= in7DaysIso
-    ) {
+    if (!isMilestoneCompleted(a) && a.deadline <= in30DaysIso) {
       upcomingDeadlines.push({
         kind: 'MILESTONE',
         id: a.activityId,
@@ -95,6 +95,20 @@ export function calculateProjectProgressAndHealth(params: {
         dueDate: a.deadline,
         isOverdue: a.deadline < todayIso,
       })
+    }
+  }
+  if (upcomingDeadlines.length === 0) {
+    for (const a of activities) {
+      if (!isMilestoneCompleted(a)) {
+        upcomingDeadlines.push({
+          kind: 'MILESTONE',
+          id: a.activityId,
+          title: a.title,
+          dueDate: a.deadline,
+          isOverdue: a.deadline < todayIso,
+        })
+      }
+      if (upcomingDeadlines.length >= 2) break
     }
   }
   upcomingDeadlines.sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -138,10 +152,20 @@ export function calculateProjectProgressAndHealth(params: {
     }
   }
 
+  const status = project.academicStatus || project.reviewStatus || 'DRAFT'
   let recommendedNextAction = 'Keep updating task statuses and weekly progress reports.'
-  if (project.academicStatus === 'CHANGES_REQUESTED') {
+  if (status === 'DRAFT') {
+    recommendedNextAction =
+      'Complete your project scope and 4-member team invitations, then submit your proposal for faculty review.'
+  } else if (status === 'SUBMITTED' || status === 'UNDER_REVIEW') {
+    recommendedNextAction =
+      'Proposal is under faculty guide review; draft initial tasks and architecture notes while awaiting approval.'
+  } else if (status === 'REJECTED') {
+    recommendedNextAction =
+      'Review faculty rejection remarks in Project Registration and revise your proposal before resubmitting.'
+  } else if (status === 'CHANGES_REQUESTED') {
     recommendedNextAction = 'Address faculty proposal feedback and resubmit in Project Registration.'
-  } else if (project.academicStatus === 'APPROVED' && !schedule) {
+  } else if (status === 'APPROVED' && !schedule) {
     recommendedNextAction = 'Wait for your assigned faculty guide to initialize the official project schedule.'
   } else if (blockedTasks > 0) {
     recommendedNextAction = 'Resolve blocked tasks or discuss the blocker with your faculty guide in Discussions.'

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { authenticate, requireRole } from '../../middleware/auth.middleware.js'
 import { NotificationController } from './notification.controller.js'
+import { broadcastRateLimiter } from '../../middleware/rateLimit.js'
 
 const router = Router()
 
@@ -25,6 +26,12 @@ router.post(
   '/reminders/run',
   requireRole('faculty', 'admin'),
   NotificationController.runRemindersNow
+)
+router.post(
+  '/broadcast',
+  broadcastRateLimiter,
+  requireRole('faculty', 'admin'),
+  NotificationController.broadcastAnnouncement
 )
 
 export default router

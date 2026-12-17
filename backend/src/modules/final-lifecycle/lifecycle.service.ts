@@ -84,6 +84,7 @@ function buildDefaultPublicationDraft(
     selectedFinalReportFileId: snapshot.finalReportFiles[0]?.fileId,
     githubUrl: m.githubUrl,
     demoUrl: m.demoUrl,
+    backendDeploymentUrl: m.backendDeploymentUrl,
     videoUrl: m.videoUrl,
     documentationUrl: m.documentationUrl,
     teamMembers: schedule.assignedStudents.map((st) => ({
@@ -269,6 +270,23 @@ export class FinalLifecycleService {
             reviewStatus: project.reviewStatus,
             verificationStatus: project.verificationStatus,
             publishedAt: project.publishedAt,
+            abstract: project.abstract,
+            problemStatement: project.problemStatement,
+            objectives: project.objectives,
+            proposedSolution:
+              project.proposedSolution ||
+              project.proposedSystem ||
+              project.solution ||
+              project.scope,
+            modules: project.modules,
+            technologyStack: project.technologyStack,
+            expectedOutcomes: project.expectedOutcomes,
+            learningOutcomes: project.learningOutcomes,
+            category: project.category || project.domain,
+            githubUrl: project.githubUrl,
+            demoUrl: project.demoUrl,
+            backendDeploymentUrl: project.backendDeploymentUrl,
+            documentationUrl: project.documentationUrl,
           }
         : null,
       deliverableConfig: config,
@@ -312,6 +330,10 @@ export class FinalLifecycleService {
       category: raw.category?.trim() || schedule.department,
       githubUrl: assertValidOptionalUrl(raw.githubUrl, 'GitHub'),
       demoUrl: assertValidOptionalUrl(raw.demoUrl, 'Demo'),
+      backendDeploymentUrl: assertValidOptionalUrl(
+        raw.backendDeploymentUrl,
+        'Backend Deployment'
+      ),
       videoUrl: assertValidOptionalUrl(raw.videoUrl, 'Video'),
       documentationUrl: assertValidOptionalUrl(raw.documentationUrl, 'Documentation'),
     }
@@ -962,6 +984,10 @@ export class FinalLifecycleService {
       ),
       githubUrl: assertValidOptionalUrl(draftInput.githubUrl ?? baseDraft.githubUrl, 'GitHub'),
       demoUrl: assertValidOptionalUrl(draftInput.demoUrl ?? baseDraft.demoUrl, 'Demo'),
+      backendDeploymentUrl: assertValidOptionalUrl(
+        draftInput.backendDeploymentUrl ?? baseDraft.backendDeploymentUrl,
+        'Backend Deployment'
+      ),
       videoUrl: assertValidOptionalUrl(draftInput.videoUrl ?? baseDraft.videoUrl, 'Video'),
       documentationUrl: assertValidOptionalUrl(
         draftInput.documentationUrl ?? baseDraft.documentationUrl,
@@ -1192,6 +1218,7 @@ export class FinalLifecycleService {
         reportDocuments.length > 0 ? reportDocuments : existingProject.reportDocuments,
       githubUrl: draft.githubUrl,
       demoUrl: draft.demoUrl,
+      backendDeploymentUrl: draft.backendDeploymentUrl,
       videoUrl: draft.videoUrl,
       documentationUrl: draft.documentationUrl,
       sourceType: 'STUDENT_SUBMISSION',

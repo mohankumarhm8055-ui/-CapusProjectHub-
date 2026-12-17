@@ -1,5 +1,7 @@
 import type { AuthUser } from '../../middleware/auth.middleware.js'
 import { ActivitySubmissionRepository } from '../activity-submissions/submission.model.js'
+import { UserRepository } from '../auth/user.model.js'
+import { FinalLifecycleRepository } from '../final-lifecycle/lifecycle.model.js'
 import { academicNotificationService } from '../notifications/notification.service.js'
 import { isValidAssignedFacultyId, proposalRepository } from '../proposals/proposal.model.js'
 import { AuditLogRepository } from '../repository/auditLog.model.js'
@@ -176,6 +178,237 @@ export class WorkspaceService {
         }
       })
     )
+  }
+
+  async getRoleDashboard(actor: AuthUser) {
+    const [actorRecord, workspaces, notifResult, unreadNotifications, studentTeams, allSchedules] =
+      await Promise.all([
+        UserRepository.findById(actor.id),
+        this.listAccessibleWorkspaces(actor),
+        academicNotificationService.listNotifications(actor, { page: 1, limit: 6 }),
+        academicNotificationService.getUnreadCount(actor),
+        actor.role === 'student'
+          ? ProjectTeamRepository.listForStudent(actor.id)
+          : Promise.resolve([]),
+        ProjectScheduleRepository.listAll(),
+      ])
+
+    const activeStatuses = new Set(['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'IN_PROGRESS'])
+    const scheduleIds = workspaces
+      .map((w) => w.scheduleId)
+      .filter((id): id is string => Boolean(id))
+
+    const [lifecycles, allSubmissions] = await Promise.all([
+      scheduleIds.length > 0
+        ? FinalLifecycleRepository.listByScheduleIds(scheduleIds)
+        : Promise.resolve([]),
+      actor.role === 'faculty' || actor.role === 'admin'
+        ? ActivitySubmissionRepository.listBySchedules(scheduleIds)
+        : Promise.resolve([]),
+    ])
+
+    const lifecycleBySchedule = new Map(lifecycles.map((l) => [l.scheduleId, l]))
+
+    const pendingInvitations: Array<{
+      teamId: string
+      teamName: string
+      projectId: string
+      projectTitle: string
+      invitedAt?: Date
+      maxMembers: number
+      acceptedCount: number
+    }> = []
+
+    if (actor.role === 'student') {
+      const pendingTeams = studentTeams.filter((team) =>
+        team.members.some(
+          (m) => m.studentId === actor.id && m.invitationStatus === 'PENDING'
+        )
+      )
+      const invitedProjects = await Promise.all(
+        pendingTeams.map((team) => ProjectRepository.findById(team.projectId))
+      )
+      pendingTeams.forEach((team, idx) => {
+        const proj = invitedProjects[idx]
+        pendingInvitations.push({
+          teamId: team.id,
+          teamName: team.name,
+          projectId: team.projectId,
+          projectTitle: proj?.title || 'Academic Project',
+          invitedAt: team.members.find((m) => m.studentId === actor.id)?.invitedAt,
+          maxMembers: team.maxMembers,
+          acceptedCount: team.members.filter((m) => m.invitationStatus === 'ACCEPTED').length,
+        })
+      })
+    }
+
+    const pendingReviewQueue: Array<{
+      kind: 'PROPOSAL_REVIEW' | 'SCHEDULE_INIT' | 'ACTIVITY_SUBMISSION' | 'FINAL_REVIEW'
+      projectId: string
+      title: string
+      subtitle: string
+      to: string
+      priority: 'HIGH' | 'MEDIUM'
+      status: string
+    }> = []
+
+    if (actor.role === 'faculty' || actor.role === 'admin') {
+      const projectById = new Map(workspaces.map((w) => [w.projectId, w]))
+
+      for (const w of workspaces) {
+        if (w.academicStatus === 'SUBMITTED' || w.academicStatus === 'UNDER_REVIEW') {
+          pendingReviewQueue.push({
+            kind: 'PROPOSAL_REVIEW',
+            projectId: w.projectId,
+            title: w.title,
+            subtitle: `Project proposal awaiting guide decision (${w.academicStatus.replaceAll('_', ' ')})`,
+            to: '/faculty-review',
+            priority: 'HIGH',
+            status: w.academicStatus,
+          })
+        } else if (w.academicStatus === 'APPROVED' && !w.scheduleId) {
+          pendingReviewQueue.push({
+            kind: 'SCHEDULE_INIT',
+            projectId: w.projectId,
+            title: w.title,
+            subtitle: 'Proposal approved — initialize academic schedule & milestones',
+            to: '/academic-schedule',
+            priority: 'MEDIUM',
+            status: 'NEEDS_SCHEDULE',
+          })
+        }
+        if (w.scheduleId) {
+          const lc = lifecycleBySchedule.get(w.scheduleId)
+          if (lc && lc.status === 'FINAL_REVIEW_PENDING') {
+            pendingReviewQueue.push({
+              kind: 'FINAL_REVIEW',
+              projectId: w.projectId,
+              title: w.title,
+              subtitle: 'Final submission ready for faculty completion review',
+              to: `/faculty-final-review/${w.scheduleId}`,
+              priority: 'HIGH',
+              status: lc.status,
+            })
+          }
+        }
+      }
+
+      for (const sub of allSubmissions) {
+        if (sub.status === 'SUBMITTED' || sub.status === 'RESUBMITTED') {
+          const proj = projectById.get(sub.projectId)
+          pendingReviewQueue.push({
+            kind: 'ACTIVITY_SUBMISSION',
+            projectId: sub.projectId,
+            title: `${proj?.title || 'Project'} · ${sub.activityTitle}`,
+            subtitle: `Submitted by ${sub.lastSubmittedByStudentName}`,
+            to: `/faculty-review/submissions/${sub.id}`,
+            priority: sub.isLate ? 'HIGH' : 'MEDIUM',
+            status: sub.status,
+          })
+        }
+      }
+    }
+
+    const upcomingDeadlines = workspaces
+      .flatMap((w) =>
+        w.progress.upcomingDeadlines.map((d) => ({
+          projectId: w.projectId,
+          projectTitle: w.title,
+          scheduleId: w.scheduleId,
+          kind: d.kind,
+          id: d.id,
+          title: d.title,
+          dueDate: d.dueDate,
+          priority: d.priority,
+          isOverdue: d.isOverdue,
+          to:
+            d.kind === 'MILESTONE' && w.scheduleId
+              ? `/activity-tracker/${w.scheduleId}/activities/${d.id}`
+              : `/workspace/${w.projectId}`,
+        }))
+      )
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(0, 8)
+
+    let adminSummary:
+      | {
+          totalUsers: number
+          studentsCount: number
+          facultyCount: number
+          totalRegistrations: number
+          unassignedGuideCount: number
+          pendingApprovalsCount: number
+          approvedAwaitingScheduleCount: number
+        }
+      | undefined
+
+    if (actor.role === 'admin') {
+      const [allUsers, allRegs] = await Promise.all([
+        UserRepository.listAll(),
+        ProjectRepository.listAllRegistrations(),
+      ])
+      const scheduleProjectIds = new Set(allSchedules.map((s) => s.projectId))
+      const unassignedGuideCount = allRegs.filter(
+        (p) => !isValidAssignedFacultyId(p.facultyGuide?.facultyId)
+      ).length
+      const pendingApprovalsCount = allRegs.filter(
+        (p) =>
+          p.academicStatus === 'SUBMITTED' ||
+          p.academicStatus === 'UNDER_REVIEW' ||
+          p.reviewStatus === 'SUBMITTED' ||
+          p.reviewStatus === 'UNDER_REVIEW'
+      ).length
+      const approvedAwaitingScheduleCount = allRegs.filter(
+        (p) =>
+          (p.academicStatus === 'APPROVED' || p.reviewStatus === 'APPROVED') &&
+          !p.sourceScheduleId &&
+          !scheduleProjectIds.has(p.id)
+      ).length
+
+      adminSummary = {
+        totalUsers: allUsers.length,
+        studentsCount: allUsers.filter((u) => u.role === 'student').length,
+        facultyCount: allUsers.filter((u) => u.role === 'faculty').length,
+        totalRegistrations: allRegs.length,
+        unassignedGuideCount,
+        pendingApprovalsCount,
+        approvedAwaitingScheduleCount,
+      }
+    }
+
+    const totalTasks = workspaces.reduce((sum, w) => sum + w.progress.totalTasks, 0)
+    const completedTasks = workspaces.reduce((sum, w) => sum + w.progress.completedTasks, 0)
+    const overdueItems = workspaces.reduce((sum, w) => sum + w.progress.overdueTasks, 0)
+    const pendingReviews =
+      actor.role === 'faculty' || actor.role === 'admin'
+        ? pendingReviewQueue.length
+        : workspaces.reduce((sum, w) => sum + w.progress.pendingReviews, 0) +
+          pendingInvitations.length
+
+    return {
+      user: {
+        id: actor.id,
+        fullName: actor.fullName,
+        email: actor.email,
+        role: actor.role,
+        department: actorRecord?.department,
+      },
+      metrics: {
+        totalProjects: workspaces.length,
+        activeProjects: workspaces.filter((w) => activeStatuses.has(w.academicStatus)).length,
+        totalTasks,
+        completedTasks,
+        overdueItems,
+        pendingReviews,
+        unreadNotifications,
+      },
+      projects: workspaces,
+      pendingInvitations,
+      pendingReviewQueue: pendingReviewQueue.slice(0, 12),
+      upcomingDeadlines,
+      recentNotifications: notifResult.items,
+      adminSummary,
+    }
   }
 
   async getWorkspaceBundle(actor: AuthUser, projectId: string) {
@@ -735,6 +968,41 @@ export class WorkspaceService {
       prompt: input.prompt,
       taskToBreakDown,
     })
+  }
+
+  async updateDevelopmentLinks(
+    actor: AuthUser,
+    projectId: string,
+    input: {
+      githubUrl?: string
+      demoUrl?: string
+      backendDeploymentUrl?: string
+      documentationUrl?: string
+    }
+  ): Promise<IProject> {
+    const ctx = await this.loadAuthorizedContext(actor, projectId)
+    const patch: Partial<IProject> = {}
+    if (input.githubUrl !== undefined) patch.githubUrl = input.githubUrl.trim() || undefined
+    if (input.demoUrl !== undefined) patch.demoUrl = input.demoUrl.trim() || undefined
+    if (input.backendDeploymentUrl !== undefined) {
+      patch.backendDeploymentUrl = input.backendDeploymentUrl.trim() || undefined
+    }
+    if (input.documentationUrl !== undefined) {
+      patch.documentationUrl = input.documentationUrl.trim() || undefined
+    }
+
+    const updated = (await ProjectRepository.update(ctx.project.id, patch)) || ctx.project
+
+    await AuditLogRepository.record({
+      projectId: ctx.project.id,
+      action: 'DEVELOPMENT_LINKS_UPDATED',
+      actorId: actor.id,
+      actorRole: actor.role,
+      actorName: actor.fullName,
+      notes: 'Updated workspace GitHub repository or deployment URLs.',
+    })
+
+    return updated
   }
 }
 

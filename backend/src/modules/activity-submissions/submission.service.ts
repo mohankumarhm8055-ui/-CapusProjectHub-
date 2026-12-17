@@ -405,11 +405,15 @@ export class ActivitySubmissionService {
     activityStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED',
     facultyReviewStatus: 'NOT_REVIEWED' | 'PENDING' | 'APPROVED' | 'REVISION_REQUIRED' | 'REJECTED'
   ): Promise<void> {
-    const nextActivities = schedule.activities.map((a) =>
-      a.activityId === activityId
-        ? { ...a, activityStatus, facultyReviewStatus }
-        : a
-    )
+    const nextActivities = schedule.activities.map((raw) => {
+      const plain: IScheduledActivity =
+        typeof (raw as unknown as { toObject?: () => IScheduledActivity }).toObject === 'function'
+          ? (raw as unknown as { toObject: () => IScheduledActivity }).toObject()
+          : raw
+      return plain.activityId === activityId
+        ? { ...plain, activityStatus, facultyReviewStatus }
+        : plain
+    })
     await ProjectScheduleRepository.update(schedule.id, { activities: nextActivities })
   }
 

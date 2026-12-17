@@ -5,13 +5,27 @@ import { aiRateLimiter } from '../../middleware/rateLimit.js'
 
 const router = Router()
 
-// Public / Authenticated search & comparison endpoints
+// Public read-only repository discovery (strictly verified / published records only, PII masked)
+router.get('/public/search', RepositoryController.publicSearchProjects)
+router.get('/public/projects', RepositoryController.publicSearchProjects)
+router.get('/public/projects/:id', RepositoryController.publicGetProjectById)
+
+// Authenticated Search, Engagement, Submissions & Comparison endpoints
 router.use(authenticate)
 
-// Search & Inspection
+// Search, Bookmarks & Inspection
 router.get('/search', RepositoryController.searchProjects)
 router.get('/projects', RepositoryController.searchProjects)
+router.get('/bookmarks', RepositoryController.listBookmarks)
 router.get('/projects/:id', RepositoryController.getProjectById)
+
+// Repository community persistence (Likes, Bookmarks & Discussion Comments)
+router.post('/projects/:id/like', RepositoryController.toggleLike)
+router.post('/projects/:id/bookmark', RepositoryController.toggleBookmark)
+router.post('/projects/:id/comments', RepositoryController.addComment)
+router.patch('/projects/:id/comments/:commentId', RepositoryController.editComment)
+router.delete('/projects/:id/comments/:commentId', RepositoryController.deleteComment)
+router.post('/projects/:id/comments/:commentId/like', RepositoryController.toggleCommentLike)
 
 // AI Idea Comparison against repository
 router.post('/compare', aiRateLimiter, RepositoryController.compareIdea)

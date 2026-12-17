@@ -28,6 +28,9 @@ const FinalCompletionPage = lazy(() => import('./pages/FinalCompletionPage'))
 const ProjectRegistrationPage = lazy(() => import('./pages/ProjectRegistrationPage'))
 const AdminPortalPage = lazy(() => import('./pages/AdminPortalPage'))
 const ProjectWorkspacePage = lazy(() => import('./pages/ProjectWorkspacePage'))
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const NetworkProfilePage = lazy(() => import('./pages/NetworkProfilePage'))
+const ReproductionChallengesPage = lazy(() => import('./pages/ReproductionChallengesPage'))
 
 // Helper component that scrolls to top whenever route pathname changes
 function ScrollToTop() {
@@ -49,7 +52,7 @@ interface LandingPageProps {
 
 function LandingPage({ onSignIn, onSignUp, onAIMentor }: LandingPageProps) {
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-slate-800 antialiased selection:bg-[#6658FF]/20 selection:text-[#6658FF] overflow-x-hidden">
+    <div className="min-h-screen bg-[var(--cph-canvas)] text-[var(--cph-text)] antialiased selection:bg-[#6658FF]/20 selection:text-[#6658FF] overflow-x-hidden">
       {/* 1. Fully preserved Hero Section with slow typography marquee, 12-sticker cursor trail, and Explore Projects CTA */}
       <HeroSection
         onSignInClick={onSignIn}
@@ -93,8 +96,11 @@ function AppRoutes() {
       <ScrollToTop />
       <Suspense
         fallback={
-          <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm font-medium text-slate-600">
-            Loading CampusProjectHub...
+          <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--cph-canvas)] gap-3 text-[var(--cph-text-muted)]">
+            <div className="w-8 h-8 rounded-full border-3 border-[#6658FF]/25 border-t-[#6658FF] animate-spin" />
+            <p className="text-xs font-semibold tracking-wide text-[var(--cph-text-muted)]">
+              Loading CampusProjectHub workspace...
+            </p>
           </div>
         }
       >
@@ -108,6 +114,26 @@ function AppRoutes() {
               onSignUp={handleSignUp}
               onAIMentor={handleAIMentor}
             />
+          }
+        />
+
+        {/* Unified Role-Aware Command Center (Authenticated) */}
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <DashboardPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Mentorship Directory, Connections & Academic Profile (Authenticated) */}
+        <Route
+          path="/network"
+          element={
+            <ProtectedRoute>
+              <NetworkProfilePage />
+            </ProtectedRoute>
           }
         />
 
@@ -279,6 +305,24 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <ProjectWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Fresh-Team Reproduction Challenge Workspace & Independent Supervision */}
+        <Route
+          path="/reproductions"
+          element={
+            <ProtectedRoute>
+              <ReproductionChallengesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reproductions/:challengeId"
+          element={
+            <ProtectedRoute>
+              <ReproductionChallengesPage />
             </ProtectedRoute>
           }
         />

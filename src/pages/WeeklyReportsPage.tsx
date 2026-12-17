@@ -23,8 +23,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import Footer from '../components/Footer'
-import Navbar from '../components/Navbar'
+import AppShell from '../components/layout/AppShell'
 import type {
   EvidenceCategory,
   EvidenceFileMeta,
@@ -371,11 +370,8 @@ export const WeeklyReportsPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-800 antialiased flex flex-col justify-between">
-      <div>
-        <Navbar />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 py-8 sm:py-10">
+    <AppShell>
+      <div className="space-y-6">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
             <div>
@@ -574,7 +570,7 @@ export const WeeklyReportsPage: React.FC = () => {
 
                     <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-slate-500 flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5" /> Team ({selectedWs.teamId}):
+                        <Users className="w-3.5 h-3.5" /> Team Members:
                       </span>
                       {selectedWs.schedule.assignedStudents.map((st) => (
                         <span key={st.studentId} className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 font-medium">
@@ -1045,7 +1041,6 @@ export const WeeklyReportsPage: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
 
       {previewFile && (
         <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -1066,9 +1061,7 @@ export const WeeklyReportsPage: React.FC = () => {
           </div>
         </div>
       )}
-
-      <Footer />
-    </div>
+    </AppShell>
   )
 }
 

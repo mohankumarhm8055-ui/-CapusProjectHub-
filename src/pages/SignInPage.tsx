@@ -8,7 +8,7 @@ import { authService, isValidEmail, type AuthResponse } from '../services/authSe
 export const SignInPage: React.FC = () => {
   const navigate = useNavigate()
   const location = useLocation()
-  const redirectTarget = (location.state as { from?: string } | null)?.from || '/ai-mentor'
+  const requestedFrom = (location.state as { from?: string } | null)?.from
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
@@ -51,7 +51,7 @@ export const SignInPage: React.FC = () => {
       })
       setAuthResponse(response)
       if (response.success) {
-        navigate(redirectTarget, { replace: true })
+        navigate(requestedFrom || response.targetDashboard || '/dashboard', { replace: true })
       }
     } finally {
       setSubmitting(false)
@@ -75,6 +75,8 @@ export const SignInPage: React.FC = () => {
           className={`mb-6 p-4 rounded-2xl border text-xs sm:text-sm leading-relaxed flex items-start gap-3 animate-in fade-in slide-in-from-top-2 duration-200 ${
             authResponse.success
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : authResponse.status === 'pending_approval'
+              ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
               : authResponse.status === 'database_unavailable'
               ? 'bg-amber-50/90 border-amber-200 text-amber-900'
               : 'bg-rose-50 border-rose-200 text-rose-900'
@@ -83,12 +85,18 @@ export const SignInPage: React.FC = () => {
           {authResponse.success ? (
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
           ) : (
-            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <AlertTriangle
+              className={`w-5 h-5 shrink-0 mt-0.5 ${
+                authResponse.status === 'pending_approval' ? 'text-indigo-600' : 'text-rose-600'
+              }`}
+            />
           )}
           <div>
             <p className="font-bold">
               {authResponse.success
                 ? 'Signed In'
+                : authResponse.status === 'pending_approval'
+                ? 'Administrator Approval Pending'
                 : authResponse.status === 'database_unavailable'
                 ? 'Database Persistence Unavailable'
                 : 'Sign In Failed'}

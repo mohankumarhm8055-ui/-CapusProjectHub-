@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react'
 import FeatureCard from './FeatureCard'
 import type { FeatureCardData } from './FeatureCard'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { getProjectCoverFallback } from '../utils/visualFallbacks'
 
 const CAROUSEL_CARDS: FeatureCardData[] = [
   {
@@ -9,48 +10,42 @@ const CAROUSEL_CARDS: FeatureCardData[] = [
     title: 'Project Management',
     category: 'PROJECT WORKSPACE',
     description: 'Organize academic projects, tasks, deadlines and milestones.',
-    imageUrl: 'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=800&q=80',
-    rating: '4.9/5',
+    imageUrl: getProjectCoverFallback('Project Workspace & Milestones', 'PROJECT WORKSPACE'),
   },
   {
     id: 'card-2',
     title: 'AI Learning Assistant',
     category: 'AI LEARNING',
     description: 'Understand difficult concepts and receive AI-powered project guidance.',
-    imageUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
-    rating: '4.9/5',
+    imageUrl: getProjectCoverFallback('AI Project Mentor & Evaluation', 'AI LEARNING'),
   },
   {
     id: 'card-3',
     title: 'Team Collaboration',
     category: 'TEAMWORK',
     description: 'Connect teammates and distribute project responsibilities.',
-    imageUrl: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=800&q=80',
-    rating: '4.8/5',
+    imageUrl: getProjectCoverFallback('Team Workspace & Contributions', 'TEAMWORK'),
   },
   {
     id: 'card-4',
     title: 'Faculty Guidance',
     category: 'FACULTY SUPPORT',
     description: 'Receive project reviews, feedback and academic supervision.',
-    imageUrl: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=800&q=80',
-    rating: '5.0/5',
+    imageUrl: getProjectCoverFallback('Faculty Guide Review Queue', 'FACULTY SUPPORT'),
   },
   {
     id: 'card-5',
     title: 'Project Repository',
     category: 'KNOWLEDGE HUB',
     description: 'Explore approved academic projects from previous batches.',
-    imageUrl: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80',
-    rating: '4.9/5',
+    imageUrl: getProjectCoverFallback('Central Capstone Repository', 'KNOWLEDGE HUB'),
   },
   {
     id: 'card-6',
     title: 'Progress Tracking',
     category: 'PROJECT ANALYTICS',
     description: 'Monitor project completion, milestones and submissions.',
-    imageUrl: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=800&q=80',
-    rating: '4.8/5',
+    imageUrl: getProjectCoverFallback('Weekly Progress & Health', 'PROJECT ANALYTICS'),
   },
 ]
 

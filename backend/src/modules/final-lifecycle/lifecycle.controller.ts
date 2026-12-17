@@ -66,6 +66,7 @@ const PublicationDraftSchema = z.object({
   selectedFinalReportFileId: z.string().optional(),
   githubUrl: z.string().optional(),
   demoUrl: z.string().optional(),
+  backendDeploymentUrl: z.string().optional(),
   videoUrl: z.string().optional(),
   documentationUrl: z.string().optional(),
   teamMembers: z
@@ -306,7 +307,8 @@ export const FinalLifecycleController = {
         'Content-Disposition',
         `${isDownload ? 'attachment' : 'inline'}; filename="${record.originalName.replace(/"/g, '')}"`
       )
-      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('Cache-Control', 'public, max-age=300')
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.send(buffer)
     } catch (err) {

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
+  AlertTriangle,
+  Bot,
   Calendar,
   Check,
   CheckCircle2,
@@ -10,6 +12,7 @@ import {
   FolderPlus,
   Lock,
   Plus,
+  Search,
   Send,
   ShieldCheck,
   Trash2,
@@ -17,9 +20,13 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import Footer from '../components/Footer'
-import Navbar from '../components/Navbar'
+import AppShell from '../components/layout/AppShell'
+import { AcademicProfileCard } from '../components/onboarding/AcademicProfileCard'
 import { authService } from '../services/authService'
+import {
+  repositoryService,
+  type IdeaComparisonResponse,
+} from '../services/repositoryService'
 import {
   lifecycleApiService,
   type AcademicProjectStatus,
@@ -47,8 +54,18 @@ const splitLinesOrCommas = (val: string) =>
     .filter(Boolean)
 
 export const ProjectRegistrationPage: React.FC = () => {
-  const currentUser = authService.getCurrentUser()
+  const navigate = useNavigate()
+  const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser())
   const isStudent = currentUser?.role === 'student'
+  const needsAcademicProfile = Boolean(
+    isStudent && currentUser?.profileStatus && !currentUser.profileStatus.projectEligible
+  )
+
+  useEffect(() => {
+    const sync = () => setCurrentUser(authService.getCurrentUser())
+    window.addEventListener('cph:auth-changed', sync)
+    return () => window.removeEventListener('cph:auth-changed', sync)
+  }, [])
 
   const [registrations, setRegistrations] = useState<RegistrationDetailBundle[]>([])
   const [teams, setTeams] = useState<ProjectTeamItem[]>([])
@@ -66,11 +83,11 @@ export const ProjectRegistrationPage: React.FC = () => {
   const [featuresText, setFeaturesText] = useState('')
   const [techText, setTechText] = useState('React, TypeScript, Node.js, MongoDB')
   const [outcomesText, setOutcomesText] = useState('')
-  const [academicYear, setAcademicYear] = useState('2026-2027')
+  const [academicYear, setAcademicYear] = useState(currentUser?.academicYear || '2026-27')
   const [department, setDepartment] = useState(
     currentUser?.department || 'Computer Science & Engineering'
   )
-  const [semester, setSemester] = useState('7th Semester')
+  const [semester, setSemester] = useState(currentUser?.semesterOrDesignation || '7th Semester')
   const [facultyGuideId, setFacultyGuideId] = useState('')
   const [submitComments, setSubmitComments] = useState('')
 
@@ -83,6 +100,41 @@ export const ProjectRegistrationPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [duplicateCheck, setDuplicateCheck] = useState<IdeaComparisonResponse | null>(null)
+  const [isScanningDupes, setIsScanningDupes] = useState(false)
+
+  const handleCheckDuplicates = async () => {
+    const cleanTitle = title.trim()
+    const cleanDesc = `${problemStatement.trim()} ${scope.trim()}`.trim()
+    if (cleanTitle.length < 3 || cleanDesc.length < 10) {
+      setErrorMsg(
+        'Enter at least a project title (3+ chars) and problem/scope description (10+ chars) to scan the repository.'
+      )
+      return
+    }
+    setIsScanningDupes(true)
+    setErrorMsg(null)
+    try {
+      const result = await repositoryService.compareIdea({
+        title: cleanTitle,
+        description: cleanDesc,
+        technologies: splitLinesOrCommas(techText),
+      })
+      setDuplicateCheck(result)
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to run repository duplicate scan.')
+    } finally {
+      setIsScanningDupes(false)
+    }
+  }
+
+  const handleRefineWithAIMentor = () => {
+    navigate('/ai-mentor', {
+      state: {
+        initialPrompt: `Help me refine and differentiate my project proposal "${title.trim() || 'Untitled Project'}". Problem statement: ${problemStatement.trim() || 'N/A'}. Tech stack: ${techText}. Please identify duplicate risks, missing core features, and suggest realistic weekly milestones.`,
+      },
+    })
+  }
 
   const loadData = async (focusProjectId?: string) => {
     setIsLoading(true)
@@ -318,10 +370,9 @@ export const ProjectRegistrationPage: React.FC = () => {
     Boolean(selected?.team && selected.team.status === 'ACTIVE' && currentAcademic !== 'APPROVED')
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <Navbar />
-      <main className="flex-1 py-8 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <AppShell>
+      <div className="space-y-6">
+        <section className="cph-card rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#6658FF] mb-1">
               <FolderPlus className="w-4 h-4" />
@@ -334,7 +385,7 @@ export const ProjectRegistrationPage: React.FC = () => {
               Register mini or major projects, form authorized student teams, submit proposals for faculty review, and track approval into official schedules.
             </p>
           </div>
-          {isStudent && (
+          {isStudent && !needsAcademicProfile && (
             <button
               type="button"
               onClick={() => {
@@ -348,6 +399,22 @@ export const ProjectRegistrationPage: React.FC = () => {
             </button>
           )}
         </section>
+
+        {isStudent && needsAcademicProfile && (
+          <AcademicProfileCard
+            user={currentUser}
+            title="Academic Profile Required Before Project Registration"
+            description="Complete your College / University, Department, USN / Student ID, Semester, and Academic Year to unlock project registration and team invitations."
+            defaultExpanded={true}
+            onCompleted={(updated) => {
+              setCurrentUser(updated)
+              if (updated.department) setDepartment(updated.department)
+              if (updated.academicYear) setAcademicYear(updated.academicYear)
+              if (updated.semesterOrDesignation) setSemester(updated.semesterOrDesignation)
+              void loadData()
+            }}
+          />
+        )}
 
         {errorMsg && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center gap-2">
@@ -557,6 +624,23 @@ export const ProjectRegistrationPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
+                disabled={isSaving || isScanningDupes}
+                onClick={() => void handleCheckDuplicates()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#6658FF]/30 bg-[#6658FF]/5 hover:bg-[#6658FF]/10 text-[#4F46E5] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Search className="w-4 h-4" />
+                <span>{isScanningDupes ? 'Scanning Repository...' : 'Check Similar / Duplicate Projects'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRefineWithAIMentor}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                <Bot className="w-4 h-4 text-[#6658FF]" />
+                <span>Refine with AI Mentor</span>
+              </button>
+              <button
+                type="button"
                 disabled={isSaving}
                 onClick={() => handleCreate(false)}
                 className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-bold cursor-pointer"
@@ -573,6 +657,45 @@ export const ProjectRegistrationPage: React.FC = () => {
                 Submit for Review
               </button>
             </div>
+
+            {duplicateCheck && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    <span>Repository Duplicate &amp; Overlap Intelligence</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDuplicateCheck(null)}
+                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <p className="text-slate-700 leading-relaxed">{duplicateCheck.summary}</p>
+                {duplicateCheck.matches.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {duplicateCheck.matches.slice(0, 4).map((m) => (
+                      <div key={m.matchedProject.id} className="rounded-xl bg-white border border-slate-200 p-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            to={`/explore-projects/${m.matchedProject.id}`}
+                            className="font-bold text-[#4F46E5] hover:underline truncate"
+                          >
+                            {m.matchedProject.title}
+                          </Link>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                            {m.classification.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p className="text-slate-600 line-clamp-2">{m.pedagogicalCritique}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         ) : isLoading ? (
           <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
@@ -776,6 +899,23 @@ export const ProjectRegistrationPage: React.FC = () => {
                       <div className="flex flex-wrap gap-3">
                         <button
                           type="button"
+                          disabled={isSaving || isScanningDupes}
+                          onClick={() => void handleCheckDuplicates()}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#6658FF]/30 bg-[#6658FF]/5 text-[#4F46E5] text-xs font-bold hover:bg-[#6658FF]/10 cursor-pointer"
+                        >
+                          <Search className="w-3.5 h-3.5" />
+                          <span>{isScanningDupes ? 'Scanning...' : 'Scan Duplicates'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRefineWithAIMentor}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Bot className="w-3.5 h-3.5 text-[#6658FF]" />
+                          <span>AI Scope Polish</span>
+                        </button>
+                        <button
+                          type="button"
                           disabled={isSaving}
                           onClick={() => handleUpdateAndOptionallySubmit(false)}
                           className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold hover:bg-slate-50 cursor-pointer"
@@ -792,6 +932,32 @@ export const ProjectRegistrationPage: React.FC = () => {
                           {currentAcademic === 'DRAFT' ? 'Submit Proposal' : 'Resubmit Revised Proposal'}
                         </button>
                       </div>
+                      {duplicateCheck && (
+                        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-slate-900">Repository Overlap Results</span>
+                            <button
+                              type="button"
+                              onClick={() => setDuplicateCheck(null)}
+                              className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          </div>
+                          <p className="text-slate-700">{duplicateCheck.summary}</p>
+                          {duplicateCheck.matches.slice(0, 3).map((m) => (
+                            <div key={m.matchedProject.id} className="p-2.5 rounded-xl bg-white border border-slate-200">
+                              <Link
+                                to={`/explore-projects/${m.matchedProject.id}`}
+                                className="font-bold text-[#4F46E5] hover:underline"
+                              >
+                                {m.matchedProject.title}
+                              </Link>
+                              <p className="text-slate-500 mt-0.5">{m.classification.replace(/_/g, ' ')}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs border-t border-slate-100 pt-4">
@@ -927,9 +1093,8 @@ export const ProjectRegistrationPage: React.FC = () => {
             )}
           </div>
         )}
-      </main>
-      <Footer />
-    </div>
+      </div>
+    </AppShell>
   )
 }
 

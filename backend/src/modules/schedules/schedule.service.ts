@@ -1,4 +1,4 @@
-import { UserRepository } from '../auth/user.model.js'
+import { getEffectiveApprovalStatus, UserRepository } from '../auth/user.model.js'
 import type { AuthUser } from '../../middleware/auth.middleware.js'
 import { ProjectRepository } from '../repository/project.model.js'
 import { academicNotificationService } from '../notifications/notification.service.js'
@@ -260,8 +260,17 @@ export class ScheduleService {
         )
       }
       const targetGuide = await UserRepository.findById(input.facultyGuideId)
-      if (!targetGuide || (targetGuide.role !== 'faculty' && targetGuide.role !== 'admin')) {
-        throw httpError(400, 'INVALID_FACULTY_GUIDE', 'Selected faculty guide account is invalid.')
+      if (
+        !targetGuide ||
+        !targetGuide.isActive ||
+        getEffectiveApprovalStatus(targetGuide) !== 'APPROVED' ||
+        (targetGuide.role !== 'faculty' && targetGuide.role !== 'admin')
+      ) {
+        throw httpError(
+          400,
+          'INVALID_FACULTY_GUIDE',
+          'Selected faculty guide account must be active and approved.'
+        )
       }
       guideUser = {
         id: targetGuide.id,

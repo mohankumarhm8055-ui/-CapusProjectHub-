@@ -94,7 +94,20 @@ const getBase = () => `${getApiBaseUrl()}/api/connections`
 const getHeaders = (_studentId?: string) => getApiHeaders()
 
 export const connectionService = {
-  // Profiles
+  // Mentors & Profiles
+  async listMentors(filters?: { search?: string; department?: string }): Promise<IPublicStudentProfile[]> {
+    const query = new URLSearchParams()
+    if (filters?.search?.trim()) query.set('search', filters.search.trim())
+    if (filters?.department && filters.department !== 'All') query.set('department', filters.department)
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    const res = await fetch(`${getBase()}/mentors${suffix}`, {
+      headers: getHeaders(),
+    })
+    if (!res.ok) throw new Error('Failed to load senior mentors directory')
+    const json = await res.json()
+    return json.data || []
+  },
+
   async getMyProfile(_studentId?: string): Promise<IStudentProfile> {
     const res = await fetch(`${getBase()}/profile/me`, {
       headers: getHeaders(),

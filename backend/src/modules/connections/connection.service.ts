@@ -116,6 +116,58 @@ export class ConnectionService {
     return updated
   }
 
+  async listPublicMentors(filters?: {
+    search?: string
+    department?: string
+  }): Promise<IPublicStudentProfile[]> {
+    let rawProfiles: IStudentProfile[] = []
+
+    if (isMongoConnected()) {
+      const docs = await MongoProfileModel.find({ isAvailableForMentoring: true }).lean()
+      rawProfiles = docs.map((doc: any) => ({
+        studentId: doc.studentId,
+        displayName: doc.displayName,
+        department: doc.department,
+        graduationYear: doc.graduationYear,
+        isAvailableForMentoring: Boolean(doc.isAvailableForMentoring),
+        skills: doc.skills || [],
+        bio: doc.bio,
+        allowContactMethod: doc.allowContactMethod,
+        activeProjectsCount: doc.activeProjectsCount,
+        createdAt: doc.createdAt || new Date(),
+        updatedAt: doc.updatedAt || new Date(),
+      }))
+    } else {
+      assertPersistenceAvailable('mentorship profiles')
+      rawProfiles = await inMemoryProfileStore.findByQuery({ isAvailableForMentoring: true })
+    }
+
+    const q = filters?.search?.trim().toLowerCase()
+    const dept = filters?.department?.trim().toLowerCase()
+
+    return rawProfiles
+      .filter((p) => {
+        if (dept && dept !== 'all' && !p.department.toLowerCase().includes(dept)) {
+          return false
+        }
+        if (q) {
+          const hay = `${p.displayName} ${p.department} ${p.bio || ''} ${(p.skills || []).join(' ')}`.toLowerCase()
+          if (!hay.includes(q)) return false
+        }
+        return true
+      })
+      .map((p) => ({
+        studentId: p.studentId,
+        displayName: p.displayName,
+        department: p.department,
+        graduationYear: p.graduationYear,
+        isAvailableForMentoring: p.isAvailableForMentoring,
+        skills: p.skills || [],
+        bio: p.bio,
+        allowContactMethod: p.allowContactMethod,
+      }))
+  }
+
   // ==========================================
   // 2. Connection Request Lifecycle
   // ==========================================

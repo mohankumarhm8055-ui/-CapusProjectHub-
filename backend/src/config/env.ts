@@ -12,6 +12,11 @@ const envSchema = z.object({
   JWT_SECRET: z.string().default('campusprojecthub-academic-jwt-secret-dev-2026'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   FACULTY_INVITE_CODE: z.string().optional(),
+  FACULTY_SELF_REQUEST_ENABLED: z.enum(['true', 'false']).default('true'),
+  FACULTY_INVITATION_TTL_HOURS: z
+    .string()
+    .default('72')
+    .transform((v) => Math.max(1, parseInt(v, 10) || 72)),
   ADMIN_PROVISION_SECRET: z.string().optional(),
   AI_PROVIDER: z.enum(['mock', 'gemini', 'openai']).default('mock'),
   GEMINI_API_KEY: z.string().optional(),

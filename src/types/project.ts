@@ -73,6 +73,7 @@ export interface Comment {
   projectId: string
   userId: string
   userName: string
+  userRole?: string
   userAvatar: string
   content: string
   parentCommentId?: string
@@ -103,6 +104,7 @@ export interface Project {
   requirements: ProjectRequirements
   githubUrl?: string
   liveDemoUrl?: string
+  backendDeploymentUrl?: string
   documentationUrl?: string
   videoUrl?: string
   architectureDiagram?: string
@@ -113,7 +115,10 @@ export interface Project {
   facultyGuide: FacultyGuide
   approvalStatus: ApprovalStatus
   likesCount: number
+  bookmarksCount?: number
   commentsCount: number
+  isLiked?: boolean
+  isBookmarked?: boolean
   createdAt: string
   sourceType?: 'ADMIN_IMPORTED_HISTORICAL' | 'STUDENT_SUBMISSION'
   verificationStatus?: 'PENDING_VERIFICATION' | 'VERIFIED_HISTORICAL' | 'FACULTY_APPROVED'

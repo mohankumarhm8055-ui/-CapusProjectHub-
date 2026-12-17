@@ -6,6 +6,7 @@ const router = Router()
 
 router.use(authenticate)
 
+router.get('/dashboard', (req, res, next) => workspaceController.getDashboard(req, res, next))
 router.get('/my-projects', (req, res, next) => workspaceController.listMyProjects(req, res, next))
 router.get('/:projectId', (req, res, next) => workspaceController.getWorkspace(req, res, next))
 
@@ -33,6 +34,9 @@ router.post('/:projectId/discussions/:threadId/read', (req, res, next) =>
 
 router.post('/:projectId/ai-mentor', (req, res, next) =>
   workspaceController.askAIMentor(req, res, next)
+)
+router.patch('/:projectId/development-links', (req, res, next) =>
+  workspaceController.updateDevelopmentLinks(req, res, next)
 )
 
 export default router

@@ -1,4 +1,5 @@
 import type { Project, Comment } from '../types/project'
+import { getAvatarFallback, getProjectCoverFallback } from '../utils/visualFallbacks'
 
 export const DEMO_PROJECTS: Project[] = [
   {
@@ -19,27 +20,26 @@ export const DEMO_PROJECTS: Project[] = [
     ],
     proposedSolution:
       'A dual-tier predictive platform consisting of a lightweight inference REST engine built with Flask and Python Scikit-learn, coupled with a clinician-friendly React interface with interactive risk radar charts and report export features.',
-    coverImage:
-      'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80',
+    coverImage: getProjectCoverFallback('AI Healthcare Prediction System', 'Artificial Intelligence'),
     screenshots: [
       {
         id: 's1',
-        url: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('AI Healthcare Prediction System', 'Clinical Overview'),
         caption: 'Clinician diagnostic triage overview with real-time patient risk calculation.',
       },
       {
         id: 's2',
-        url: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('AI Healthcare Prediction System', 'Feature Analytics'),
         caption: 'SHAP-based feature importance breakdown showing biomarker contributions.',
       },
       {
         id: 's3',
-        url: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('AI Healthcare Prediction System', 'Patient Intake'),
         caption: 'Batch CSV ingestion module for community health check-up camps.',
       },
       {
         id: 's4',
-        url: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('AI Healthcare Prediction System', 'Prediction Telemetry'),
         caption: 'Automated diagnostic summary report PDF generation screen.',
       },
     ],
@@ -109,7 +109,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-1',
         name: 'Aarav Sharma',
-        profileImage: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Aarav Sharma'),
         role: 'Team Leader & ML Engineer',
         department: 'Computer Science',
         semester: '7th Semester',
@@ -125,7 +125,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-2',
         name: 'Priya Patel',
-        profileImage: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Priya Patel'),
         role: 'Full-Stack Developer',
         department: 'Computer Science',
         semester: '7th Semester',
@@ -140,7 +140,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-3',
         name: 'Rohan Verma',
-        profileImage: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Rohan Verma'),
         role: 'Backend & Data Engineer',
         department: 'Information Science',
         semester: '7th Semester',
@@ -155,7 +155,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-4',
         name: 'Sneha Kulkarni',
-        profileImage: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Sneha Kulkarni'),
         role: 'UI/UX & Quality Analyst',
         department: 'Computer Science',
         semester: '7th Semester',
@@ -173,7 +173,7 @@ export const DEMO_PROJECTS: Project[] = [
       name: 'Dr. Radhika Sen',
       designation: 'Associate Professor & AI Research Head',
       department: 'Department of Computer Science',
-      profileImage: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80',
+      profileImage: getAvatarFallback('Dr. Radhika Sen'),
       officialEmail: 'r.sen@university.ac.in',
     },
     approvalStatus: 'Faculty Approved',
@@ -199,22 +199,21 @@ export const DEMO_PROJECTS: Project[] = [
     ],
     proposedSolution:
       'A full-stack Node.js and React architecture backed by MongoDB, featuring time-expiring rolling QR tokens and real-time WebSocket connection to the classroom projector display.',
-    coverImage:
-      'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=1200&auto=format&fit=crop&q=80',
+    coverImage: getProjectCoverFallback('Smart Attendance Management', 'Web Development'),
     screenshots: [
       {
         id: 'att-1',
-        url: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Smart Attendance Management', 'Faculty Session'),
         caption: 'Faculty lecture session dashboard with live student attendance counters.',
       },
       {
         id: 'att-2',
-        url: 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Smart Attendance Management', 'Attendance Log'),
         caption: 'Student personal attendance log showing subject-wise attendance percentages.',
       },
       {
         id: 'att-3',
-        url: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Smart Attendance Management', 'Audit Analytics'),
         caption: 'Department dean analytical audit report with low-attendance warnings.',
       },
     ],
@@ -262,7 +261,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-5',
         name: 'Karthik Rao',
-        profileImage: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Karthik Rao'),
         role: 'Team Lead & Backend Architect',
         department: 'Information Science',
         semester: '6th Semester',
@@ -275,7 +274,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-6',
         name: 'Ananya Iyer',
-        profileImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Ananya Iyer'),
         role: 'Frontend Lead',
         department: 'Information Science',
         semester: '6th Semester',
@@ -287,7 +286,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-7',
         name: 'Vikram Mehta',
-        profileImage: 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Vikram Mehta'),
         role: 'Database Specialist',
         department: 'Information Science',
         semester: '6th Semester',
@@ -302,7 +301,7 @@ export const DEMO_PROJECTS: Project[] = [
       name: 'Prof. Arvind Kulkarni',
       designation: 'Assistant Professor',
       department: 'Department of Information Science',
-      profileImage: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=200&auto=format&fit=crop&q=80',
+      profileImage: getAvatarFallback('Prof. Arvind Kulkarni'),
       officialEmail: 'a.kulkarni@university.ac.in',
     },
     approvalStatus: 'Faculty Approved',
@@ -327,17 +326,16 @@ export const DEMO_PROJECTS: Project[] = [
     ],
     proposedSolution:
       'A modular React application communicating with an Express.js microservice API, integrated with OpenAI assistants for contextual student hints.',
-    coverImage:
-      'https://images.unsplash.com/photo-1501504905252-473c47e087f8?w=1200&auto=format&fit=crop&q=80',
+    coverImage: getProjectCoverFallback('Smart Learning Platform', 'Education Technology'),
     screenshots: [
       {
         id: 'slp-1',
-        url: 'https://images.unsplash.com/photo-1501504905252-473c47e087f8?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Smart Learning Platform', 'Syllabus Dashboard'),
         caption: 'Course learning dashboard with syllabus progress bar and lesson checklist.',
       },
       {
         id: 'slp-2',
-        url: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Smart Learning Platform', 'AI Coding Sandbox'),
         caption: 'Interactive coding sandbox with AI hint generation panel.',
       },
     ],
@@ -374,7 +372,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-8',
         name: 'Meera Nambiar',
-        profileImage: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Meera Nambiar'),
         role: 'Team Lead',
         department: 'Computer Science',
         semester: '8th Semester',
@@ -390,7 +388,7 @@ export const DEMO_PROJECTS: Project[] = [
       name: 'Dr. Suresh Babu',
       designation: 'Professor',
       department: 'Department of Computer Science',
-      profileImage: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&auto=format&fit=crop&q=80',
+      profileImage: getAvatarFallback('Dr. Suresh Babu'),
       officialEmail: 'suresh.b@university.ac.in',
     },
     approvalStatus: 'Faculty Approved',
@@ -415,17 +413,16 @@ export const DEMO_PROJECTS: Project[] = [
     ],
     proposedSolution:
       'A decoupled MERN stack application with Redis caching for hot product catalogs and Stripe webhook handling for instant payment confirmation.',
-    coverImage:
-      'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80',
+    coverImage: getProjectCoverFallback('E-Commerce Management System', 'Full Stack Development'),
     screenshots: [
       {
         id: 'ecom-1',
-        url: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('E-Commerce Management System', 'Catalog Filters'),
         caption: 'Storefront product catalog with dynamic price and category filters.',
       },
       {
         id: 'ecom-2',
-        url: 'https://images.unsplash.com/photo-1556742049-0a67c5574f73?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('E-Commerce Management System', 'Merchant Console'),
         caption: 'Merchant admin panel with order fulfillment status and revenue metrics.',
       },
     ],
@@ -462,7 +459,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-9',
         name: 'Aditya Deshmukh',
-        profileImage: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Aditya Deshmukh'),
         role: 'Team Lead',
         department: 'Computer Science',
         semester: '8th Semester',
@@ -478,7 +475,7 @@ export const DEMO_PROJECTS: Project[] = [
       name: 'Dr. Anita Joshi',
       designation: 'Professor',
       department: 'Department of Computer Science',
-      profileImage: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=200&auto=format&fit=crop&q=80',
+      profileImage: getAvatarFallback('Dr. Anita Joshi'),
       officialEmail: 'anita.j@university.ac.in',
     },
     approvalStatus: 'Faculty Approved',
@@ -503,12 +500,11 @@ export const DEMO_PROJECTS: Project[] = [
     ],
     proposedSolution:
       'A Python-based data science pipeline using Pandas, NumPy, and Scikit-learn, exposed via interactive Streamlit and React dashboards.',
-    coverImage:
-      'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80',
+    coverImage: getProjectCoverFallback('Student Performance Analytics', 'Data Science'),
     screenshots: [
       {
         id: 'spa-1',
-        url: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Student Performance Analytics', 'Cohort Trend Analysis'),
         caption: 'Cohort GPA distribution and semester trend trajectory analysis.',
       },
     ],
@@ -545,7 +541,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-10',
         name: 'Tanvi Rao',
-        profileImage: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Tanvi Rao'),
         role: 'Data Scientist',
         department: 'Data Science',
         semester: '7th Semester',
@@ -561,7 +557,7 @@ export const DEMO_PROJECTS: Project[] = [
       name: 'Dr. Manish Gupta',
       designation: 'Associate Professor',
       department: 'Department of Data Science',
-      profileImage: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
+      profileImage: getAvatarFallback('Dr. Manish Gupta'),
       officialEmail: 'm.gupta@university.ac.in',
     },
     approvalStatus: 'Faculty Approved',
@@ -586,12 +582,11 @@ export const DEMO_PROJECTS: Project[] = [
     ],
     proposedSolution:
       'A serverless React single-page application utilizing Firebase Cloud Firestore for real-time synchronization and Cloud Storage for poster assets.',
-    coverImage:
-      'https://images.unsplash.com/photo-1511578314322-379afb476865?w=1200&auto=format&fit=crop&q=80',
+    coverImage: getProjectCoverFallback('Campus Event Management', 'Web Development'),
     screenshots: [
       {
         id: 'ev-1',
-        url: 'https://images.unsplash.com/photo-1511578314322-379afb476865?w=1200&auto=format&fit=crop&q=80',
+        url: getProjectCoverFallback('Campus Event Management', 'Symposium Schedule'),
         caption: 'Upcoming campus symposium events schedule and registration modal.',
       },
     ],
@@ -627,7 +622,7 @@ export const DEMO_PROJECTS: Project[] = [
       {
         id: 'tm-11',
         name: 'Varun Nair',
-        profileImage: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
+        profileImage: getAvatarFallback('Varun Nair'),
         role: 'Team Lead',
         department: 'Information Science',
         semester: '8th Semester',
@@ -643,7 +638,7 @@ export const DEMO_PROJECTS: Project[] = [
       name: 'Prof. Sandeep K',
       designation: 'Assistant Professor',
       department: 'Department of Information Science',
-      profileImage: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=200&auto=format&fit=crop&q=80',
+      profileImage: getAvatarFallback('Prof. Sandeep K'),
       officialEmail: 'sandeep.k@university.ac.in',
     },
     approvalStatus: 'Faculty Approved',
@@ -660,7 +655,7 @@ export const INITIAL_COMMENTS: Record<string, Comment[]> = {
       projectId: 'ai-healthcare-prediction',
       userId: 'u-101',
       userName: 'Devika Menon',
-      userAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
+      userAvatar: getAvatarFallback('Devika Menon'),
       content:
         'Great work on using SHAP values for explainability! How did you handle outlier values in the glucose readings during data preprocessing?',
       likesCount: 12,
@@ -672,7 +667,7 @@ export const INITIAL_COMMENTS: Record<string, Comment[]> = {
           projectId: 'ai-healthcare-prediction',
           userId: 'u-aarav',
           userName: 'Aarav Sharma (Author)',
-          userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+          userAvatar: getAvatarFallback('Aarav Sharma'),
           content:
             'Thanks Devika! We used interquartile range (IQR) winsorization to cap extreme readings at the 99th percentile rather than outright dropping them, preserving clinical variance.',
           likesCount: 5,
@@ -686,7 +681,7 @@ export const INITIAL_COMMENTS: Record<string, Comment[]> = {
       projectId: 'ai-healthcare-prediction',
       userId: 'u-102',
       userName: 'Nikhil Kashyap',
-      userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+      userAvatar: getAvatarFallback('Nikhil Kashyap'),
       content:
         'Clean UI architecture and well-documented API endpoints. Are you planning to add support for DICOM image scans as well in your future scope?',
       likesCount: 7,
@@ -700,7 +695,7 @@ export const INITIAL_COMMENTS: Record<string, Comment[]> = {
       projectId: 'smart-attendance-management',
       userId: 'u-103',
       userName: 'Sanjay Hegde',
-      userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+      userAvatar: getAvatarFallback('Sanjay Hegde'),
       content:
         'The rolling QR code token approach is brilliant. Solves the proxy attendance loophole completely!',
       likesCount: 9,

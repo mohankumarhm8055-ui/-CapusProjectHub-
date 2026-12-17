@@ -81,7 +81,32 @@ const aiMentorSchema = z.object({
   taskId: z.string().trim().max(120).optional(),
 })
 
+const optionalHttpUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((val) => val === '' || /^https?:\/\/.+/i.test(val), {
+    message: 'Links must start with http:// or https://.',
+  })
+  .optional()
+
+const developmentLinksSchema = z.object({
+  githubUrl: optionalHttpUrl,
+  demoUrl: optionalHttpUrl,
+  backendDeploymentUrl: optionalHttpUrl,
+  documentationUrl: optionalHttpUrl,
+})
+
 export class WorkspaceController {
+  async getDashboard(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await workspaceService.getRoleDashboard(req.user!)
+      res.status(200).json({ status: 'success', data })
+    } catch (err) {
+      next(err)
+    }
+  }
+
   async listMyProjects(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await workspaceService.listAccessibleWorkspaces(req.user!)
@@ -196,6 +221,20 @@ export class WorkspaceController {
     try {
       const parsed = aiMentorSchema.parse(req.body)
       const data = await workspaceService.askProjectAIMentor(
+        req.user!,
+        String(req.params.projectId),
+        parsed
+      )
+      res.status(200).json({ status: 'success', data })
+    } catch (err) {
+      next(err)
+    }
+  }
+
+  async updateDevelopmentLinks(req: Request, res: Response, next: NextFunction) {
+    try {
+      const parsed = developmentLinksSchema.parse(req.body)
+      const data = await workspaceService.updateDevelopmentLinks(
         req.user!,
         String(req.params.projectId),
         parsed

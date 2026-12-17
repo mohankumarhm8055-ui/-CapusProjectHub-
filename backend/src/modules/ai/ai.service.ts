@@ -5,6 +5,14 @@ import { AIMessagePayload, IAIProvider } from './ai.types.js'
 import { repositorySearchService } from '../repository/repository.search.service.js'
 import { knowledgeService } from './knowledge/knowledge.service.js'
 import { conversationalEngine } from './conversational-engine/conversational.engine.js'
+import type { AuthUser } from '../../middleware/auth.middleware.js'
+import { workspaceService } from '../workspace/workspace.service.js'
+import {
+  buildAuthorizedProjectSnapshot,
+  buildProjectAwareMockMentorResponse,
+  formatProjectContextForPrompt,
+  type AuthorizedProjectSnapshot,
+} from './project-context.mentor.js'
 
 export class AIService {
   private provider: IAIProvider
@@ -186,6 +194,28 @@ ${formattedMatches.join('\n\n')}
   }
 
   /**
+   * Resolves read-only authorized project context for the current user.
+   * Rejects cross-team IDOR attempts (403 FORBIDDEN) while safely degrading on missing/unlinked workspaces.
+   */
+  async resolveAuthorizedProjectSnapshot(
+    actor: AuthUser | undefined,
+    ownerId: string,
+    projectId?: string
+  ): Promise<AuthorizedProjectSnapshot | null> {
+    if (!projectId) return null
+    const effectiveActor: AuthUser = actor || { id: ownerId, role: 'student' }
+    try {
+      const bundle = await workspaceService.getWorkspaceBundle(effectiveActor, projectId)
+      return buildAuthorizedProjectSnapshot(bundle)
+    } catch (err: any) {
+      if (err?.statusCode === 403) {
+        throw err
+      }
+      return null
+    }
+  }
+
+  /**
    * Builds the grounded system prompt, repository context, and conversation history window
    * without duplicating repository queries when ConversationalEngine already retrieved matches.
    */
@@ -193,7 +223,8 @@ ${formattedMatches.join('\n\n')}
     conversationId: string,
     ownerId: string,
     userPrompt: string,
-    history: IMessage[]
+    history: IMessage[],
+    projectSnapshot: AuthorizedProjectSnapshot | null = null
   ): Promise<{
     effectiveSystemPrompt: string
     formattedMessages: AIMessagePayload[]
@@ -231,8 +262,11 @@ ${formattedMatches.join('\n\n')}
 
     const knowledgeContext = knowledgeService.queryKnowledge(userPrompt)
     const stateSummary = this.buildConversationStateSummary(turnResult.updatedContext)
+    const workspaceContext = projectSnapshot ? formatProjectContextForPrompt(projectSnapshot) : ''
+    const projectAwareOverride = buildProjectAwareMockMentorResponse(userPrompt, projectSnapshot)
 
     let effectiveSystemPrompt = SYSTEM_MENTOR_PROMPT
+    if (workspaceContext) effectiveSystemPrompt += workspaceContext
     if (stateSummary) effectiveSystemPrompt += stateSummary
     if (repoContext) effectiveSystemPrompt += `\n${repoContext}`
     if (knowledgeContext) effectiveSystemPrompt += `\n\n${knowledgeContext}`
@@ -241,9 +275,9 @@ ${formattedMatches.join('\n\n')}
     const langPref = turnResult.updatedContext?.languagePreference || 'auto'
 
     if (this.provider.name === 'mock') {
-      effectiveSystemPrompt += `\n\n[CONVERSATIONAL_ENGINE_RESPONSE]\n${turnResult.responseMarkdown}`
+      effectiveSystemPrompt += `\n\n[CONVERSATIONAL_ENGINE_RESPONSE]\n${projectAwareOverride || turnResult.responseMarkdown}`
     } else {
-      effectiveSystemPrompt += `\n\n[ADAPTIVE_TEACHING_DIRECTIVE]\nAdapt explanation depth cleanly for a **${level}** student without reducing technical accuracy. Language preference: ${langPref} (preserve English programming keywords, library names, and API names untranslated).\n\n[MENTOR_ANALYSIS_AND_DRAFT_EVIDENCE]\n${turnResult.responseMarkdown}\n\nRespond like a thoughtful academic mentor grounded strictly in the verified facts above. Keep source attribution explicit, ask at most one unasked follow-up question, and never fabricate missing details or percentage scores.`
+      effectiveSystemPrompt += `\n\n[ADAPTIVE_TEACHING_DIRECTIVE]\nAdapt explanation depth cleanly for a **${level}** student without reducing technical accuracy. Language preference: ${langPref} (preserve English programming keywords, library names, and API names untranslated).\n\n[MENTOR_ANALYSIS_AND_DRAFT_EVIDENCE]\n${projectAwareOverride || turnResult.responseMarkdown}\n\nRespond like a thoughtful academic mentor grounded strictly in the verified facts above. Keep source attribution explicit, ask at most one unasked follow-up question, and never fabricate missing details or percentage scores.`
     }
 
     // Selective recent window (6 turns) backed by structured summary above rather than sending full raw history
@@ -265,9 +299,19 @@ ${formattedMatches.join('\n\n')}
   async generateMentorResponse(
     conversationId: string,
     ownerId: string,
-    userPrompt: string
+    userPrompt: string,
+    options?: {
+      actor?: AuthUser
+      projectId?: string
+      projectSnapshot?: AuthorizedProjectSnapshot | null
+    }
   ): Promise<IMessage> {
     const startTime = Date.now()
+    const projectSnapshot =
+      options?.projectSnapshot !== undefined
+        ? options.projectSnapshot
+        : await this.resolveAuthorizedProjectSnapshot(options?.actor, ownerId, options?.projectId)
+
     await conversationService.addMessage(conversationId, ownerId, 'user', userPrompt)
     const history = await conversationService.getConversationMessages(conversationId, ownerId)
 
@@ -275,7 +319,8 @@ ${formattedMatches.join('\n\n')}
       conversationId,
       ownerId,
       userPrompt,
-      history
+      history,
+      projectSnapshot
     )
 
     let aiRes
@@ -336,9 +381,19 @@ ${formattedMatches.join('\n\n')}
       onDone: (assistantMessage: IMessage) => void
       onError: (err: Error) => void
     },
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    options?: {
+      actor?: AuthUser
+      projectId?: string
+      projectSnapshot?: AuthorizedProjectSnapshot | null
+    }
   ): Promise<void> {
     const startTime = Date.now()
+    const projectSnapshot =
+      options?.projectSnapshot !== undefined
+        ? options.projectSnapshot
+        : await this.resolveAuthorizedProjectSnapshot(options?.actor, ownerId, options?.projectId)
+
     await conversationService.addMessage(conversationId, ownerId, 'user', userPrompt)
     const history = await conversationService.getConversationMessages(conversationId, ownerId)
 
@@ -346,7 +401,8 @@ ${formattedMatches.join('\n\n')}
       conversationId,
       ownerId,
       userPrompt,
-      history
+      history,
+      projectSnapshot
     )
 
     await this.provider.streamResponse(

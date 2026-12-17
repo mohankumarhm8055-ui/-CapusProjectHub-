@@ -653,6 +653,21 @@ describe('TASK 6 — Final Project Completion & Controlled Publication E2E Suite
       { headers: student2.headers }
     )
     assert.equal(blockedActivityFile.status, 403)
+
+    // Public/Guest access works ONLY for explicitly curated & published assets (Cross-Origin safe for Netlify -> Render)
+    const guestImgRes = await fetch(
+      `${baseUrl}/api/final-lifecycle/published-files/${projectId}/${screenshot1FileId}`
+    )
+    assert.equal(guestImgRes.status, 200)
+    assert.equal(guestImgRes.headers.get('cross-origin-resource-policy'), 'cross-origin')
+
+    const guestBlockedSlide = await fetch(
+      `${baseUrl}/api/final-lifecycle/published-files/${projectId}/${presentationFileId}`
+    )
+    assert.equal(guestBlockedSlide.status, 403)
+
+    const guestPrivateFile = await fetch(`${baseUrl}/api/final-lifecycle/files/${presentationFileId}`)
+    assert.equal(guestPrivateFile.status, 401)
   })
 
   it('8. Unpublishes and Archives with audit trail, hiding immediately and surviving MongoDB reconnect', async () => {

@@ -76,6 +76,17 @@ export class ConnectionController {
     }
   }
 
+  async listMentors(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const search = req.query.search ? String(req.query.search) : undefined
+      const department = req.query.department ? String(req.query.department) : undefined
+      const mentors = await connectionService.listPublicMentors({ search, department })
+      res.json({ success: true, data: mentors })
+    } catch (error) {
+      next(error)
+    }
+  }
+
   // --- Connection Request Endpoints ---
 
   async createRequest(req: Request, res: Response, next: NextFunction): Promise<void> {

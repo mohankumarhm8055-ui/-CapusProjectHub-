@@ -70,6 +70,29 @@ export interface IChangeRequest {
   notes: string
 }
 
+export interface IRepositoryCommentReply {
+  id: string
+  userId: string
+  userName: string
+  userRole?: string
+  content: string
+  likesBy: string[]
+  createdAt: Date
+  updatedAt?: Date
+}
+
+export interface IRepositoryComment {
+  id: string
+  userId: string
+  userName: string
+  userRole?: string
+  content: string
+  likesBy: string[]
+  replies: IRepositoryCommentReply[]
+  createdAt: Date
+  updatedAt?: Date
+}
+
 export type AcademicProjectStatus =
   | 'DRAFT'
   | 'SUBMITTED'
@@ -125,9 +148,13 @@ export interface IProject {
   screenshots: IScreenshot[]
   reportDocuments: IReportDocument[]
   demoUrl?: string
+  backendDeploymentUrl?: string
   githubUrl?: string
   documentationUrl?: string
   videoUrl?: string
+  likedBy?: string[]
+  bookmarkedBy?: string[]
+  comments?: IRepositoryComment[]
   sourceType: SourceType
   reviewStatus: ReviewStatus
   verificationStatus: VerificationStatus
@@ -238,9 +265,13 @@ const ProjectSchema = new Schema<ProjectDocument>(
       },
     ],
     demoUrl: { type: String },
+    backendDeploymentUrl: { type: String },
     githubUrl: { type: String },
     documentationUrl: { type: String },
     videoUrl: { type: String },
+    likedBy: { type: [String], default: [] },
+    bookmarkedBy: { type: [String], default: [] },
+    comments: { type: [Schema.Types.Mixed] as any, default: [] },
     sourceType: {
       type: String,
       enum: ['ADMIN_IMPORTED_HISTORICAL', 'STUDENT_SUBMISSION'],
@@ -417,9 +448,13 @@ export function mapProjectDoc(doc: any): IProject {
     screenshots: doc.screenshots || [],
     reportDocuments: doc.reportDocuments || [],
     demoUrl: doc.demoUrl,
+    backendDeploymentUrl: doc.backendDeploymentUrl,
     githubUrl: doc.githubUrl,
     documentationUrl: doc.documentationUrl,
     videoUrl: doc.videoUrl,
+    likedBy: doc.likedBy || [],
+    bookmarkedBy: doc.bookmarkedBy || [],
+    comments: doc.comments || [],
     sourceType: doc.sourceType,
     reviewStatus: doc.reviewStatus,
     verificationStatus: doc.verificationStatus,
@@ -519,6 +554,11 @@ export const ProjectRepository = {
           (p.verificationStatus === 'FACULTY_APPROVED' && p.reviewStatus === 'APPROVED'))
       return verified && (!collegeId || p.collegeId === collegeId)
     })
+  },
+
+  async listBookmarked(userId: string, collegeId?: string): Promise<IProject[]> {
+    const all = await this.getAllAccessible(collegeId)
+    return all.filter((p) => (p.bookmarkedBy || []).includes(userId))
   },
 
   async listSchedulableDrafts(collegeId?: string): Promise<IProject[]> {

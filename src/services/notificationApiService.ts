@@ -162,4 +162,49 @@ export const notificationApiService = {
     })
     return parseJson(res, 'Failed to save notification preferences')
   },
+
+  async getDeliveryStatus(): Promise<{
+    emailChannel: { configured: boolean; from?: string }
+    latestReminderRun?: {
+      triggerSource: string
+      startedAt: string
+      notificationsCreated?: number
+    } | null
+  }> {
+    const res = await fetch(`${getBase()}/delivery-status`, {
+      headers: getApiHeaders({}, false),
+    })
+    return parseJson(res, 'Failed to load reminder delivery status')
+  },
+
+  async runRemindersNow(): Promise<{
+    schedulesEvaluated: number
+    notificationsCreated: number
+    deduplicatedCount: number
+  }> {
+    const res = await fetch(`${getBase()}/reminders/run`, {
+      method: 'POST',
+      headers: getApiHeaders(),
+      body: JSON.stringify({}),
+    })
+    return parseJson(res, 'Failed to trigger reminder sweep')
+  },
+
+  async broadcastAnnouncement(payload: {
+    scheduleId: string
+    title: string
+    message: string
+    category?: NotificationCategory
+  }): Promise<{
+    targetedSchedules: number
+    recipientCount: number
+    dispatchedCount: number
+  }> {
+    const res = await fetch(`${getBase()}/broadcast`, {
+      method: 'POST',
+      headers: getApiHeaders(),
+      body: JSON.stringify(payload),
+    })
+    return parseJson(res, 'Failed to send project announcement')
+  },
 }

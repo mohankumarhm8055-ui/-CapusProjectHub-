@@ -225,14 +225,24 @@ export const aiMentorApiService = {
       onToken: (token: string) => void
       onDone: (assistantMsg: ChatMessage) => void
       onError: (err: Error) => void
+      onAbort?: () => void
     },
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    options?: {
+      projectId?: string
+    }
   ): Promise<void> {
+    let completed = false
     try {
+      const payload: Record<string, unknown> = { content, stream: true }
+      if (options?.projectId) {
+        payload.projectId = options.projectId
+      }
+
       const res = await fetch(`${getBase()}/conversations/${conversationId}/messages`, {
         method: 'POST',
         headers: getApiHeaders({ Accept: 'text/event-stream' }),
-        body: JSON.stringify({ content, stream: true }),
+        body: JSON.stringify(payload),
         signal: abortSignal,
       })
 
@@ -266,14 +276,20 @@ export const aiMentorApiService = {
               if (event.type === 'token' && event.token) {
                 callbacks.onToken(event.token)
               } else if (event.type === 'done' && event.message) {
+                completed = true
                 const m = event.message
                 callbacks.onDone({
                   id: m.id,
                   role: m.role,
                   content: m.content,
-                  timestamp: new Date(m.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                  status: m.status,
+                  timestamp: new Date(m.createdAt || Date.now()).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }),
                 })
               } else if (event.type === 'error') {
+                completed = true
                 callbacks.onError(new Error(event.error))
               }
             } catch {
@@ -282,8 +298,20 @@ export const aiMentorApiService = {
           }
         }
       }
+
+      if (!completed) {
+        if (abortSignal?.aborted) {
+          callbacks.onAbort?.()
+        } else {
+          callbacks.onError(new Error('Response stream closed before completion. Please retry.'))
+        }
+      }
     } catch (err: any) {
-      callbacks.onError(err)
+      if (abortSignal?.aborted || err?.name === 'AbortError') {
+        callbacks.onAbort?.()
+        return
+      }
+      callbacks.onError(err instanceof Error ? err : new Error('Failed to reach AI Mentor backend'))
     }
   },
 

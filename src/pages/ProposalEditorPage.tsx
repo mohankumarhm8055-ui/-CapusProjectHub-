@@ -81,6 +81,14 @@ export const ProposalEditorPage: React.FC = () => {
   const [isComparing, setIsComparing] = useState<boolean>(false)
   const [templates, setTemplates] = useState<TemplateMetadata[]>([])
   const [isExporting, setIsExporting] = useState<'docx' | 'pdf' | null>(null)
+  const [statusNotice, setStatusNotice] = useState<{
+    kind: 'success' | 'error'
+    text: string
+  } | null>(null)
+
+  const notifyStatus = (kind: 'success' | 'error', text: string) => {
+    setStatusNotice({ kind, text })
+  }
 
   // Load available college templates
   useEffect(() => {
@@ -96,7 +104,7 @@ export const ProposalEditorPage: React.FC = () => {
     try {
       await aiProposalApiService.downloadExport(proposal.id, format, proposal.projectTitle)
     } catch (err: any) {
-      alert(`Failed to export ${format.toUpperCase()}: ${err?.message || 'Unknown error'}`)
+      notifyStatus('error', `Failed to export ${format.toUpperCase()}: ${err?.message || 'Unknown error'}`)
     } finally {
       setIsExporting(null)
     }
@@ -109,7 +117,7 @@ export const ProposalEditorPage: React.FC = () => {
       const updated = await aiProposalApiService.updateTemplate(proposal.id, templateId)
       setProposal(updated)
     } catch (err: any) {
-      alert('Failed to switch template: ' + (err?.message || 'Unknown error'))
+      notifyStatus('error', 'Failed to switch template: ' + (err?.message || 'Unknown error'))
     } finally {
       setIsSaving(false)
     }
@@ -171,7 +179,7 @@ export const ProposalEditorPage: React.FC = () => {
       setProposal(updated)
       setSaveStatus('saved')
     } catch (err: any) {
-      alert('Failed to save section: ' + err.message)
+      notifyStatus('error', 'Failed to save section: ' + err.message)
       setSaveStatus('unsaved')
     } finally {
       setIsSaving(false)
@@ -194,7 +202,7 @@ export const ProposalEditorPage: React.FC = () => {
       const result = await aiProposalApiService.improveSection(proposal.id, selectedSectionId, action)
       setImprovementPreview(result)
     } catch (err: any) {
-      alert('AI improvement failed: ' + err.message)
+      notifyStatus('error', 'AI improvement failed: ' + err.message)
     } finally {
       setIsImproving(false)
     }
@@ -223,9 +231,9 @@ export const ProposalEditorPage: React.FC = () => {
       setProposal(updated)
       setIsVersionModalOpen(false)
       setVersionSummary('')
-      alert(`Version v${updated.activeVersionNumber} created successfully!`)
+      notifyStatus('success', `Version v${updated.activeVersionNumber} created successfully!`)
     } catch (err: any) {
-      alert('Failed to save version: ' + err.message)
+      notifyStatus('error', 'Failed to save version: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -249,9 +257,9 @@ export const ProposalEditorPage: React.FC = () => {
       if (sec) {
         setCurrentContent(sec.content)
       }
-      alert(`Restored from v${versionNumber} as new revision v${updated.activeVersionNumber}!`)
+      notifyStatus('success', `Restored from v${versionNumber} as new revision v${updated.activeVersionNumber}!`)
     } catch (err: any) {
-      alert('Failed to restore version: ' + err.message)
+      notifyStatus('error', 'Failed to restore version: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -270,9 +278,9 @@ export const ProposalEditorPage: React.FC = () => {
       )
       setProposal(updated)
       setIsSubmitModalOpen(false)
-      alert('Academic proposal successfully submitted for faculty review!')
+      notifyStatus('success', 'Academic proposal successfully submitted for faculty review!')
     } catch (err: any) {
-      alert('Submission failed: ' + err.message)
+      notifyStatus('error', 'Submission failed: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -293,9 +301,9 @@ export const ProposalEditorPage: React.FC = () => {
       setProposal(updated)
       const fresh = updated.sections.find((s) => s.sectionId === selectedSectionId)
       if (fresh) setCurrentContent(fresh.content)
-      alert(`Section "${fresh?.title}" regenerated successfully from scope!`)
+      notifyStatus('success', `Section "${fresh?.title}" regenerated successfully from scope!`)
     } catch (err: any) {
-      alert('Regeneration failed: ' + err.message)
+      notifyStatus('error', 'Regeneration failed: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -316,9 +324,9 @@ export const ProposalEditorPage: React.FC = () => {
       setIsAddSectionModalOpen(false)
       setCustomSectionTitle('')
       setCustomSectionContent('')
-      alert(`Custom section "${customSectionTitle.trim()}" added successfully!`)
+      notifyStatus('success', `Custom section "${customSectionTitle.trim()}" added successfully!`)
     } catch (err: any) {
-      alert('Failed to add custom section: ' + err.message)
+      notifyStatus('error', 'Failed to add custom section: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -336,9 +344,9 @@ export const ProposalEditorPage: React.FC = () => {
         setSelectedSectionId(updated.sections[0].sectionId)
         setCurrentContent(updated.sections[0].content)
       }
-      alert('Section removed successfully!')
+      notifyStatus('success', 'Section removed successfully!')
     } catch (err: any) {
-      alert('Failed to delete section: ' + err.message)
+      notifyStatus('error', 'Failed to delete section: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -356,7 +364,7 @@ export const ProposalEditorPage: React.FC = () => {
       )
       setCompareResult(result)
     } catch (err: any) {
-      alert('Failed to compare versions: ' + err.message)
+      notifyStatus('error', 'Failed to compare versions: ' + err.message)
     } finally {
       setIsComparing(false)
     }
@@ -372,9 +380,9 @@ export const ProposalEditorPage: React.FC = () => {
         'Resubmitted proposal following faculty feedback and requested revisions.'
       )
       setProposal(updated)
-      alert('Proposal successfully resubmitted for faculty review!')
+      notifyStatus('success', 'Proposal successfully resubmitted for faculty review!')
     } catch (err: any) {
-      alert('Resubmission failed: ' + err.message)
+      notifyStatus('error', 'Resubmission failed: ' + err.message)
     } finally {
       setIsSaving(false)
     }
@@ -529,6 +537,35 @@ export const ProposalEditorPage: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {/* Inline Action Notification Banner */}
+      {statusNotice && (
+        <div
+          role={statusNotice.kind === 'error' ? 'alert' : 'status'}
+          className={`px-6 py-2.5 border-b flex items-center justify-between gap-3 text-xs font-medium shrink-0 ${
+            statusNotice.kind === 'error'
+              ? 'bg-rose-950/70 border-rose-500/40 text-rose-200'
+              : 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {statusNotice.kind === 'error' ? (
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
+            <span>{statusNotice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            aria-label="Dismiss notification"
+            className="p-1 rounded hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Scope Status Banner */}
       {!proposal.isScopeFinalized && (

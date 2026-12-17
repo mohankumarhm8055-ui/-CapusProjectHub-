@@ -4,7 +4,6 @@ import {
   Menu,
   Headphones,
   Settings,
-  Compass,
   Home,
   Wifi,
   WifiOff,
@@ -15,6 +14,9 @@ import {
   UserCheck,
   Sparkles,
   CheckCircle2,
+  Plus,
+  LayoutDashboard,
+  PanelRight,
 } from 'lucide-react'
 import type { Conversation, ChatMessage as ChatMessageType, MentorSettings } from '../types/aiMentor'
 import {
@@ -27,6 +29,12 @@ import {
 import { aiMentorApiService, type ConversationContextData } from '../services/aiMentorApiService'
 import { aiEvaluationApiService } from '../services/aiEvaluationApiService'
 import { aiProposalApiService } from '../services/aiProposalApiService'
+import { authService } from '../services/authService'
+import {
+  workspaceApiService,
+  type WorkspaceBundle,
+  type WorkspaceSummaryCard,
+} from '../services/workspaceApiService'
 import { RequestGuidanceModal } from '../components/connections/RequestGuidanceModal'
 import type { MessageFeedbackPayload, StoredFeedbackState } from '../components/ai-mentor/ChatMessage'
 import type {
@@ -41,8 +49,10 @@ import ChatConversation from '../components/ai-mentor/ChatConversation'
 import MessageComposer from '../components/ai-mentor/MessageComposer'
 import VoiceModePreview from '../components/ai-mentor/VoiceModePreview'
 import AIMentorSettingsModal from '../components/ai-mentor/AIMentorSettingsModal'
+import { ProjectContextPanel } from '../components/ai-mentor/ProjectContextPanel'
 import { FeatureEvaluationCards } from '../components/ai-mentor/FeatureEvaluationCards'
 import { FinalScopeModal } from '../components/ai-mentor/FinalScopeModal'
+import { ThemeSwitcher } from '../components/ui/ThemeSwitcher'
 import { ProjectAssessmentModal } from '../components/ai-mentor/ProjectAssessmentModal'
 
 export const AIMentorPage: React.FC = () => {
@@ -77,34 +87,110 @@ export const AIMentorPage: React.FC = () => {
   } | null>(null)
 
   // UI state
+  const currentUser = authService.getCurrentUser()
   const [isOpenMobile, setIsOpenMobile] = useState(false)
   const [isCollapsedDesktop, setIsCollapsedDesktop] = useState(false)
   const [isVoiceOpen, setIsVoiceOpen] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
 
+  // Authorized Project Workspace Context state
+  const [contextPanelOpen, setContextPanelOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : false
+  )
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummaryCard[]>([])
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('')
+  const [projectBundle, setProjectBundle] = useState<WorkspaceBundle | null>(null)
+  const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false)
+  const [workspaceContextError, setWorkspaceContextError] = useState<string | null>(null)
+
   const stopGenerationRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
   const initialPromptHandledRef = useRef(false)
 
+  const loadAuthorizedWorkspaces = async () => {
+    if (!authService.getCurrentUser()) return
+    setIsLoadingWorkspace(true)
+    setWorkspaceContextError(null)
+    try {
+      const list = await workspaceApiService.listMyWorkspaces()
+      setWorkspaces(list)
+      if (list.length > 0) {
+        setSelectedProjectId((prev) => (prev && list.some((w) => w.projectId === prev) ? prev : list[0].projectId))
+      } else {
+        setSelectedProjectId('')
+        setProjectBundle(null)
+      }
+    } catch (err: any) {
+      setWorkspaceContextError(err?.message || 'Unable to load authorized project workspaces.')
+    } finally {
+      setIsLoadingWorkspace(false)
+    }
+  }
+
+  const currentUserId = currentUser?.id || ''
+  useEffect(() => {
+    if (currentUserId) {
+      void loadAuthorizedWorkspaces()
+    }
+  }, [currentUserId])
+
+  useEffect(() => {
+    let active = true
+    if (!selectedProjectId || !authService.getCurrentUser()) {
+      return
+    }
+    const fetchBundle = async () => {
+      setIsLoadingWorkspace(true)
+      setWorkspaceContextError(null)
+      try {
+        const bundle = await workspaceApiService.getWorkspace(selectedProjectId)
+        if (active) setProjectBundle(bundle)
+      } catch (err: any) {
+        if (active) {
+          setProjectBundle(null)
+          setWorkspaceContextError(err?.message || 'Failed to load workspace details.')
+        }
+      } finally {
+        if (active) setIsLoadingWorkspace(false)
+      }
+    }
+    void fetchBundle()
+    return () => {
+      active = false
+    }
+  }, [selectedProjectId])
+
   const syncConversationWorkspace = async (convId: string) => {
     try {
-      const [ctx, evalRec, fbMap] = await Promise.all([
+      const [ctx, fbMap] = await Promise.all([
         aiMentorApiService.getConversationContext(convId).catch(() => null),
-        aiEvaluationApiService.getLatestByConversation(convId).catch(() => null),
         aiMentorApiService.getConversationFeedback(convId).catch(() => ({})),
       ])
       setConversationContext(ctx)
-      setCurrentEvaluation(evalRec)
       setFeedbackByMessageId(fbMap || {})
+
+      if (ctx?.activeEvaluationId) {
+        const evalRec = await aiEvaluationApiService.getLatestByConversation(convId).catch(() => null)
+        setCurrentEvaluation(evalRec)
+      } else {
+        setCurrentEvaluation(null)
+      }
     } catch {
       // Keep existing state on transient error
     }
   }
 
+  const isOfflineDraftId = (id: string) =>
+    id.startsWith('local-conv-') ||
+    id === 'conv-today-1' ||
+    id === 'conv-today-2' ||
+    id === 'conv-yesterday-1' ||
+    id === 'conv-week-1'
+
   const handleSubmitFeedback = async (messageId: string, payload: MessageFeedbackPayload) => {
     setFeedbackByMessageId((prev) => ({ ...prev, [messageId]: payload }))
-    if (backendStatus.isConnected && activeConversationId && !activeConversationId.startsWith('conv-')) {
+    if (backendStatus.isConnected && activeConversationId && !isOfflineDraftId(activeConversationId)) {
       await aiMentorApiService.submitMessageFeedback(activeConversationId, messageId, payload)
     }
   }
@@ -134,7 +220,7 @@ export const AIMentorPage: React.FC = () => {
             aiMentorApiService.listConversations(),
             aiMentorApiService.getLearningProfile(),
           ])
-          if (isMounted && remoteConvs.length > 0) {
+          if (isMounted) {
             setConversations(remoteConvs)
             const savedId = sessionStorage.getItem('cph_active_mentor_conv')
             if (savedId && remoteConvs.some((rc) => rc.id === savedId)) {
@@ -193,9 +279,14 @@ export const AIMentorPage: React.FC = () => {
 
     if (backendStatus.isConnected) {
       try {
-        const remote = await aiMentorApiService.createConversation('New Project Consultation')
+        const remote = await aiMentorApiService.createConversation('New Academic Consultation')
         setConversations((prev) => [remote, ...prev])
         setActiveConversationId(remote.id)
+        try {
+          sessionStorage.setItem('cph_active_mentor_conv', remote.id)
+        } catch {
+          // ignore storage failure
+        }
         setIsGenerating(false)
         return
       } catch (err) {
@@ -204,8 +295,8 @@ export const AIMentorPage: React.FC = () => {
     }
 
     const newConv: Conversation = {
-      id: `conv-${Date.now()}`,
-      title: 'New Project Consultation',
+      id: `local-conv-${Date.now()}`,
+      title: 'New Academic Consultation',
       createdAt: 'Today',
       updatedAt: 'Just now',
       group: 'Today',
@@ -433,10 +524,17 @@ export const AIMentorPage: React.FC = () => {
   }
 
   // Send message flow (streaming from backend if connected, fallback locally if offline)
-  const handleSendMessage = async (text: string, attachments?: string[]) => {
-    if (!text.trim() && (!attachments || attachments.length === 0)) return
+  const handleSendMessage = async (text: string): Promise<boolean> => {
+    const trimmed = text.trim()
+    if (!trimmed || isGenerating) return false
+    if (trimmed.length > 4000) {
+      setWorkspaceError('Message exceeds the 4000-character limit. Please shorten your prompt.')
+      return false
+    }
 
-    const lower = text.toLowerCase()
+    setWorkspaceError(null)
+
+    const lower = trimmed.toLowerCase()
     if (
       lower.includes('evaluate') &&
       (lower.includes('feature') || lower.includes('campusprojecthub') || lower.includes('scope'))
@@ -447,15 +545,10 @@ export const AIMentorPage: React.FC = () => {
     const now = new Date()
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-    const userMessageContent =
-      attachments && attachments.length > 0
-        ? `${text}\n\n📎 *Attached files*: ${attachments.join(', ')}`
-        : text
-
     const userMsg: ChatMessageType = {
       id: `user-${Date.now()}`,
       role: 'user',
-      content: userMessageContent,
+      content: trimmed,
       timestamp: timeStr,
     }
 
@@ -463,7 +556,7 @@ export const AIMentorPage: React.FC = () => {
 
     // If no active conversation exists, create one immediately
     if (!targetConvId || !activeConversation) {
-      const newTitle = text.length > 40 ? `${text.substring(0, 38)}...` : text
+      const newTitle = trimmed.length > 44 ? `${trimmed.substring(0, 42)}...` : trimmed
 
       if (backendStatus.isConnected) {
         try {
@@ -471,22 +564,18 @@ export const AIMentorPage: React.FC = () => {
           targetConvId = remoteConv.id
           setConversations((prev) => [{ ...remoteConv, messages: [userMsg] }, ...prev])
           setActiveConversationId(remoteConv.id)
-        } catch {
-          const fallbackConv: Conversation = {
-            id: `conv-${Date.now()}`,
-            title: newTitle || 'Project Consultation',
-            createdAt: 'Today',
-            updatedAt: 'Just now',
-            group: 'Today',
-            messages: [userMsg],
+          try {
+            sessionStorage.setItem('cph_active_mentor_conv', remoteConv.id)
+          } catch {
+            // ignore storage failure
           }
-          setConversations((prev) => [fallbackConv, ...prev])
-          setActiveConversationId(fallbackConv.id)
-          targetConvId = fallbackConv.id
+        } catch (err: any) {
+          setWorkspaceError(err?.message || 'Unable to create conversation on server.')
+          return false
         }
       } else {
         const fallbackConv: Conversation = {
-          id: `conv-${Date.now()}`,
+          id: `local-conv-${Date.now()}`,
           title: newTitle || 'Project Consultation',
           createdAt: 'Today',
           updatedAt: 'Just now',
@@ -498,15 +587,15 @@ export const AIMentorPage: React.FC = () => {
         targetConvId = fallbackConv.id
       }
     } else {
-      // Append user message to active conversation
       setConversations((prev) =>
         prev.map((c) => {
           if (c.id === targetConvId) {
-            const shouldRename = c.title === 'New Project Consultation'
+            const shouldRename =
+              c.title === 'New Academic Consultation' || c.title === 'New Project Consultation'
             const updatedTitle = shouldRename
-              ? text.length > 40
-                ? `${text.substring(0, 38)}...`
-                : text
+              ? trimmed.length > 44
+                ? `${trimmed.substring(0, 42)}...`
+                : trimmed
               : c.title
             return {
               ...c,
@@ -528,9 +617,11 @@ export const AIMentorPage: React.FC = () => {
     // 1. STREAMING FROM REAL BACKEND (When connected)
     if (backendStatus.isConnected && targetConvId) {
       let remoteTargetConvId = targetConvId
-      if (targetConvId.startsWith('conv-')) {
+      if (isOfflineDraftId(targetConvId)) {
         try {
-          const newRemote = await aiMentorApiService.createConversation(text.slice(0, 38) || 'Project Consultation')
+          const newRemote = await aiMentorApiService.createConversation(
+            trimmed.slice(0, 42) || 'Project Consultation'
+          )
           remoteTargetConvId = newRemote.id
           setActiveConversationId(newRemote.id)
           setConversations((prev) =>
@@ -544,7 +635,6 @@ export const AIMentorPage: React.FC = () => {
       const assistantMsgId = `assistant-${Date.now()}`
       let streamText = ''
 
-      // Insert placeholder assistant message
       setConversations((prev) =>
         prev.map((c) => {
           if (c.id === remoteTargetConvId || c.id === targetConvId) {
@@ -564,79 +654,97 @@ export const AIMentorPage: React.FC = () => {
         })
       )
 
-      try {
-        await aiMentorApiService.streamMessage(
-          remoteTargetConvId,
-          text,
-          {
-            onToken: (token) => {
-              streamText += token
-              setConversations((prev) =>
-                prev.map((c) => {
-                  if (c.id === remoteTargetConvId || c.id === targetConvId) {
-                    return {
-                      ...c,
-                      messages: c.messages.map((m) =>
-                        m.id === assistantMsgId ? { ...m, content: streamText } : m
-                      ),
-                    }
+      await aiMentorApiService.streamMessage(
+        remoteTargetConvId,
+        trimmed,
+        {
+          onToken: (token) => {
+            streamText += token
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.id === remoteTargetConvId || c.id === targetConvId) {
+                  return {
+                    ...c,
+                    messages: c.messages.map((m) =>
+                      m.id === assistantMsgId ? { ...m, content: streamText } : m
+                    ),
                   }
-                  return c
-                })
-              )
-            },
-            onDone: (finalAssistantMsg) => {
-              setConversations((prev) =>
-                prev.map((c) => {
-                  if (c.id === remoteTargetConvId || c.id === targetConvId) {
-                    return {
-                      ...c,
-                      messages: c.messages.map((m) =>
-                        m.id === assistantMsgId ? { ...finalAssistantMsg, status: 'completed' } : m
-                      ),
-                    }
-                  }
-                  return c
-                })
-              )
-              setIsGenerating(false)
-              syncConversationWorkspace(remoteTargetConvId)
-            },
-            onError: (err) => {
-              const reason = err?.message || 'Unable to reach AI Mentor service or persistent database.'
-              setWorkspaceError(reason)
-              setConversations((prev) =>
-                prev.map((c) => {
-                  if (c.id === remoteTargetConvId || c.id === targetConvId) {
-                    return {
-                      ...c,
-                      messages: c.messages.map((m) =>
-                        m.id === assistantMsgId
-                          ? {
-                              ...m,
-                              content: `⚠️ **Response Interrupted / Unavailable**: ${reason}\n\nClick **Retry** below once the connection or authentication session is restored.`,
-                              status: 'failed',
-                            }
-                          : m
-                      ),
-                    }
-                  }
-                  return c
-                })
-              )
-              setIsGenerating(false)
-            },
+                }
+                return c
+              })
+            )
           },
-          abortControllerRef.current.signal
-        )
-        return
-      } catch {
-        // Fall back below if streaming threw synchronously
-      }
+          onDone: (finalAssistantMsg) => {
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.id === remoteTargetConvId || c.id === targetConvId) {
+                  return {
+                    ...c,
+                    messages: c.messages.map((m) =>
+                      m.id === assistantMsgId ? { ...finalAssistantMsg, status: 'completed' } : m
+                    ),
+                  }
+                }
+                return c
+              })
+            )
+            setIsGenerating(false)
+            syncConversationWorkspace(remoteTargetConvId)
+          },
+          onAbort: () => {
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.id === remoteTargetConvId || c.id === targetConvId) {
+                  const hasPartial = streamText.trim().length > 0
+                  return {
+                    ...c,
+                    messages: hasPartial
+                      ? c.messages.map((m) =>
+                          m.id === assistantMsgId
+                            ? { ...m, content: streamText, status: 'interrupted' }
+                            : m
+                        )
+                      : c.messages.filter((m) => m.id !== assistantMsgId),
+                  }
+                }
+                return c
+              })
+            )
+            setIsGenerating(false)
+          },
+          onError: (err) => {
+            const reason = err?.message || 'Unable to reach AI Mentor service or persistent database.'
+            setWorkspaceError(reason)
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.id === remoteTargetConvId || c.id === targetConvId) {
+                  return {
+                    ...c,
+                    messages: c.messages.map((m) =>
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            content: reason,
+                            status: 'failed',
+                          }
+                        : m
+                    ),
+                  }
+                }
+                return c
+              })
+            )
+            setIsGenerating(false)
+          },
+        },
+        abortControllerRef.current.signal,
+        { projectId: selectedProjectId || undefined }
+      )
+      return true
     }
 
     // 2. OFFLINE / LOCAL SIMULATED STREAMING FALLBACK
-    const responseTemplate = generateAcademicResponse(text, settings)
+    const responseTemplate = generateAcademicResponse(trimmed, settings)
 
     setTimeout(() => {
       if (stopGenerationRef.current) return
@@ -659,32 +767,50 @@ export const AIMentorPage: React.FC = () => {
         )
       )
       setIsGenerating(false)
-    }, 1200)
+    }, 900)
+    return true
   }
 
   // Handle clicking a card from the WelcomeScreen
   const handleSelectSuggestion = (prompt: string, title: string) => {
-    handleSendMessage(prompt)
-    if (activeConversationId) {
-      handleRenameConversation(activeConversationId, title)
-    }
+    void handleSendMessage(prompt).then((sent) => {
+      if (sent && activeConversationId) {
+        void handleRenameConversation(activeConversationId, title)
+      }
+    })
   }
 
   // Handle retrying a failed message
   const handleRetryMessage = (failedMsg: ChatMessageType) => {
-    if (activeConversation) {
+    if (activeConversation && !isGenerating) {
       const msgIndex = activeConversation.messages.findIndex((m) => m.id === failedMsg.id)
       const userMsg = msgIndex > 0 ? activeConversation.messages[msgIndex - 1] : null
       if (userMsg && userMsg.role === 'user') {
-        // Remove failed assistant message and resend
         setConversations((prev) =>
           prev.map((c) =>
             c.id === activeConversation.id
-              ? { ...c, messages: c.messages.filter((m) => m.id !== failedMsg.id) }
+              ? { ...c, messages: c.messages.filter((m) => m.id !== failedMsg.id && m.id !== userMsg.id) }
               : c
           )
         )
-        handleSendMessage(userMsg.content)
+        void handleSendMessage(userMsg.content)
+      }
+    }
+  }
+
+  // Handle regenerating an assistant response from its preceding prompt
+  const handleRegenerateResponse = (assistantMsg: ChatMessageType) => {
+    if (activeConversation && !isGenerating) {
+      const msgIndex = activeConversation.messages.findIndex((m) => m.id === assistantMsg.id)
+      let userPrompt = ''
+      for (let i = msgIndex - 1; i >= 0; i--) {
+        if (activeConversation.messages[i].role === 'user') {
+          userPrompt = activeConversation.messages[i].content
+          break
+        }
+      }
+      if (userPrompt) {
+        void handleSendMessage(userPrompt)
       }
     }
   }
@@ -702,7 +828,7 @@ export const AIMentorPage: React.FC = () => {
   const showWelcome = !activeConversation || activeConversation.messages.length === 0
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F8FAFC] text-slate-800 antialiased font-sans selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
+    <div className="flex h-screen w-screen overflow-hidden bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 antialiased font-sans selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
       {/* 1. Left Collapsible Sidebar */}
       <AIMentorSidebar
         conversations={conversations}
@@ -721,177 +847,217 @@ export const AIMentorPage: React.FC = () => {
       {/* 2. Main Workspace Layout */}
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top Workspace Header Bar */}
-        <header className="h-16 px-4 sm:px-6 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0 shadow-xs z-10">
-          {/* Left: Mobile Toggle & Title */}
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-14 px-3 sm:px-5 bg-white dark:bg-zinc-950 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0 z-10">
+          {/* Left: Mobile Toggle, Title & Runtime Provider Status */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setIsOpenMobile(true)}
-              className="md:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              className="md:hidden p-1.5 rounded-lg text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer shrink-0"
               aria-label="Open sidebar drawer"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-[#0B192C] truncate">
-                  {activeConversation ? activeConversation.title : 'AI Project Mentor'}
-                </h1>
-                
-                {/* Real-time Backend Connection Indicator */}
-                {backendStatus.isConnected ? (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <Wifi className="w-2.5 h-2.5 text-emerald-600" />
-                    <span>Backend Active ({backendStatus.providerName || 'AI'})</span>
-                  </span>
-                ) : (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                    <WifiOff className="w-2.5 h-2.5 text-amber-600" />
-                    <span>Offline Demo Mode</span>
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-600 hidden sm:block truncate">
-                Your Honest Academic Project Guide • Capstone Viva & Architecture Support
-              </p>
+            <div className="min-w-0 flex items-center gap-2">
+              <h1 className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate max-w-[160px] sm:max-w-[260px] lg:max-w-sm">
+                {activeConversation ? activeConversation.title : 'AI Mentor'}
+              </h1>
+
+              {backendStatus.isConnected ? (
+                (() => {
+                  const pname = (backendStatus.providerName || '').toLowerCase()
+                  const isSimulated =
+                    !pname ||
+                    pname.includes('mock') ||
+                    pname.includes('simulated') ||
+                    pname.includes('deterministic') ||
+                    pname.includes('fallback')
+                  return (
+                    <span
+                      title={
+                        isSimulated
+                          ? 'Simulated Mock AI mode (no paid external LLM API configured)'
+                          : `Live external AI provider connected (${backendStatus.providerName})`
+                      }
+                      className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border shrink-0 ${
+                        isSimulated
+                          ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70'
+                          : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                      }`}
+                    >
+                      <Wifi className="w-2.5 h-2.5" />
+                      <span>
+                        {isSimulated ? 'Simulated Mock AI' : `Live (${backendStatus.providerName})`}
+                      </span>
+                    </span>
+                  )
+                })()
+              ) : (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 shrink-0">
+                  <WifiOff className="w-2.5 h-2.5" />
+                  <span>Offline Preview</span>
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Right: Quick Actions & Navigation */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* 7-Dimensional Feature Evaluation Trigger */}
+          {/* Right: Compact Action Controls */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {!showWelcome && (
+              <button
+                type="button"
+                onClick={handleNewConversation}
+                aria-label="New conversation"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-900 border border-slate-200 dark:border-zinc-800 transition-colors cursor-pointer shrink-0"
+                title="Start a fresh conversation"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">New Chat</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setContextPanelOpen((prev) => !prev)}
+              aria-label="Toggle project context panel"
+              aria-expanded={contextPanelOpen}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+                contextPanelOpen
+                  ? 'bg-[#6658FF]/10 text-[#6658FF] dark:text-indigo-300 border-[#6658FF]/30 dark:border-indigo-500/40'
+                  : 'bg-white dark:bg-zinc-950 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-900'
+              }`}
+              title="Inspect linked project context"
+            >
+              <PanelRight className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Project Context</span>
+              {selectedProjectId && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setIsAssessmentModalOpen(true)}
-              aria-label="Open 7-Dimensional Feature Evaluation"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 transition-all cursor-pointer shadow-xs active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]"
-              title="Launch 7-Dimensional Feature Evaluation"
+              aria-label="Open Feature Evaluation"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-900 border border-slate-200 dark:border-zinc-800 transition-colors cursor-pointer shrink-0"
+              title="7-Dimensional Feature Evaluation"
             >
-              <Layers className="w-3.5 h-3.5 text-purple-600" />
-              <span className="hidden md:inline">Feature Evaluation</span>
+              <Layers className="w-3.5 h-3.5 text-[#6658FF] dark:text-indigo-400 shrink-0" />
+              <span className="hidden xl:inline">Evaluate Scope</span>
             </button>
 
-            {/* Academic Proposal Workspace Trigger */}
             <button
               type="button"
               onClick={handleOpenProposalGenerator}
               disabled={isGeneratingProposal}
               aria-label="Open Academic Proposal Generator"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-all cursor-pointer shadow-xs active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]"
-              title="Generate or Edit Academic Proposal (IEEE 830)"
+              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-900 border border-slate-200 dark:border-zinc-800 transition-colors cursor-pointer shrink-0"
+              title="Generate Academic Proposal"
             >
-              <FileText className="w-3.5 h-3.5 text-indigo-600" />
-              <span className="hidden md:inline">
-                {isGeneratingProposal ? 'Generating...' : 'Academic Proposal'}
+              <FileText className="w-3.5 h-3.5 text-[#6658FF] dark:text-indigo-400 shrink-0" />
+              <span className="hidden xl:inline">
+                {isGeneratingProposal ? 'Generating...' : 'Proposal'}
               </span>
             </button>
 
-            {/* Launch Voice Mode Preview */}
             <button
               type="button"
               onClick={() => setIsVoiceOpen(true)}
               aria-label="Open AI Voice Mode"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-[#6658FF] bg-[#6658FF]/10 hover:bg-[#6658FF]/20 border border-[#6658FF]/20 transition-all cursor-pointer shadow-xs active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]"
-              title="Launch AI Voice Mode (Preview)"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-900 border border-slate-200 dark:border-zinc-800 transition-colors cursor-pointer shrink-0"
+              title="Open AI Voice Mode"
             >
-              <Headphones className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Voice Mode</span>
+              <Headphones className="w-3.5 h-3.5 text-[#6658FF] dark:text-indigo-400 shrink-0" />
+              <span className="hidden xl:inline">Voice</span>
             </button>
 
-            {/* Settings Trigger */}
+            <ThemeSwitcher compact />
+
             <button
+              type="button"
               onClick={() => setIsSettingsOpen(true)}
-              className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-900 transition-colors shrink-0 cursor-pointer"
               title="AI Mentor Settings"
               aria-label="AI Mentor Settings"
             >
               <Settings className="w-4 h-4" />
             </button>
 
-            <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
-
-            {/* Links back to Platform */}
             <Link
-              to="/explore-projects"
-              className="hidden lg:flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-[#6658FF] transition-colors px-2 py-1"
-              title="Go to Explore Projects"
+              to={currentUser ? '/dashboard' : '/'}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-[#6658FF] dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-zinc-900 transition-colors shrink-0"
+              title={currentUser ? 'Back to Dashboard' : 'Back to Home'}
             >
-              <Compass className="w-3.5 h-3.5" />
-              <span>Explore Projects</span>
-            </Link>
-
-            <Link
-              to="/"
-              className="flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-[#6658FF] transition-colors px-2 py-1"
-              title="Go to Homepage"
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Home</span>
+              {currentUser ? (
+                <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Home className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">{currentUser ? 'Dashboard' : 'Home'}</span>
             </Link>
           </div>
         </header>
 
-        {/* Workspace Body: Welcome Screen OR Chat Conversation & Evaluation */}
-        <main className="flex-1 overflow-hidden flex flex-col relative bg-[#F8FAFC]">
-          {/* Subtle Ambient Radial Glow */}
-          <div className="absolute top-10 right-10 w-80 h-80 bg-[#6658FF]/5 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="flex-1 overflow-y-auto flex flex-col">
-            {/* API Error Banner */}
-            {workspaceError && (
-              <div className="px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full pt-3">
-                <div
-                  role="alert"
-                  aria-live="polite"
-                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>{workspaceError}</span>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Dismiss error banner"
-                    onClick={() => setWorkspaceError(null)}
-                    className="font-bold text-rose-700 hover:text-rose-950 cursor-pointer"
+        {/* Split Main Content Area: Chat Workspace + Collapsible Project Context Panel */}
+        <div className="flex-1 overflow-hidden flex min-h-0">
+          <main className="flex-1 overflow-hidden flex flex-col relative bg-slate-50/40 dark:bg-zinc-950 min-w-0">
+            <div className="flex-1 overflow-y-auto flex flex-col">
+              {/* API Error Banner */}
+              {workspaceError && (
+                <div className="px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full pt-3">
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-200 text-xs flex items-center justify-between gap-3"
                   >
-                    Dismiss
-                  </button>
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                      <span>{workspaceError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Dismiss error banner"
+                      onClick={() => setWorkspaceError(null)}
+                      className="font-semibold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Unified Student Project Workflow Context Strip */}
-            {(conversationContext?.currentProjectIdea ||
-              conversationContext?.matchedRepositoryProject ||
-              currentEvaluation) && (
-              <div className="px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full pt-3">
-                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    {conversationContext?.currentProjectIdea && (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold max-w-xs truncate">
-                        <Sparkles className="w-3 h-3 text-indigo-600 shrink-0" />
-                        <span className="truncate">Idea: {conversationContext.currentProjectIdea}</span>
-                      </span>
-                    )}
-
-                    {conversationContext?.matchedRepositoryProject && (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-medium">
-                        <span>
-                          Match: <strong>{conversationContext.matchedRepositoryProject.title}</strong>
+              {/* Unified Student Project Workflow Context Strip */}
+              {(conversationContext?.currentProjectIdea ||
+                conversationContext?.matchedRepositoryProject ||
+                currentEvaluation) && (
+                <div className="px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full pt-3">
+                  <div className="bg-white dark:bg-zinc-900 rounded-xl border border-slate-200 dark:border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      {conversationContext?.currentProjectIdea && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800/70 font-medium max-w-xs truncate">
+                          <Sparkles className="w-3 h-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span className="truncate">Idea: {conversationContext.currentProjectIdea}</span>
                         </span>
-                        {conversationContext.matchedRepositoryProject.sourceUrl && (
-                          <Link
-                            to={conversationContext.matchedRepositoryProject.sourceUrl}
-                            className="inline-flex items-center gap-0.5 text-[#6658FF] font-bold hover:underline ml-1"
-                          >
-                            <span>View</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </Link>
-                        )}
-                        {conversationContext.matchedRepositoryProject.authors?.find(
-                          (a) => a.isAvailableForMentoring && a.studentId
-                        ) && (
+                      )}
+
+                      {conversationContext?.matchedRepositoryProject && (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800/70 font-medium">
+                          <span>
+                            Match: <strong>{conversationContext.matchedRepositoryProject.title}</strong>
+                          </span>
+                          {conversationContext.matchedRepositoryProject.sourceUrl && (
+                            <Link
+                              to={conversationContext.matchedRepositoryProject.sourceUrl}
+                              className="inline-flex items-center gap-0.5 text-[#6658FF] dark:text-indigo-400 font-semibold hover:underline ml-1"
+                            >
+                              <span>View</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </Link>
+                          )}
+                          {conversationContext.matchedRepositoryProject.authors?.find(
+                            (a) => a.isAvailableForMentoring && a.studentId
+                          ) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -917,10 +1083,10 @@ export const AIMentorPage: React.FC = () => {
 
                     {currentEvaluation && (
                       <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold border ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
                           currentEvaluation.isFinalized
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-purple-50 text-purple-700 border-purple-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                            : 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800/70'
                         }`}
                       >
                         <CheckCircle2 className="w-3 h-3" />
@@ -936,7 +1102,7 @@ export const AIMentorPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setIsAssessmentModalOpen(true)}
-                        className="px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold cursor-pointer"
+                        className="px-2.5 py-1 rounded-md bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-950/70 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/70 font-semibold cursor-pointer"
                       >
                         Evaluate Features
                       </button>
@@ -944,7 +1110,7 @@ export const AIMentorPage: React.FC = () => {
                     {conversationContext?.activeProposalId && (
                       <Link
                         to={`/ai-mentor/proposals/${conversationContext.activeProposalId}`}
-                        className="px-2.5 py-1 rounded-lg bg-[#6658FF] hover:bg-[#5546FF] text-white font-bold"
+                        className="px-2.5 py-1 rounded-md bg-[#6658FF] hover:bg-[#5546ef] text-white font-semibold"
                       >
                         Open Proposal
                       </Link>
@@ -956,7 +1122,7 @@ export const AIMentorPage: React.FC = () => {
 
             {/* Feature Evaluation Interactive Panel */}
             {currentEvaluation && (
-              <div className="px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full pt-4">
+              <div className="px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full pt-4">
                 <FeatureEvaluationCards
                   evaluation={currentEvaluation}
                   onRecordDecision={handleRecordDecision}
@@ -968,9 +1134,17 @@ export const AIMentorPage: React.FC = () => {
             )}
 
             {showWelcome && !currentEvaluation ? (
-              <div className="flex-1 flex items-center justify-center">
-                <WelcomeScreen onSelectSuggestion={handleSelectSuggestion} />
-              </div>
+              <WelcomeScreen
+                userName={currentUser?.fullName}
+                activeProjectTitle={projectBundle?.project.title}
+                hasLinkedProject={Boolean(selectedProjectId && projectBundle)}
+                onOpenContextPanel={() => setContextPanelOpen(true)}
+                onSelectSuggestion={handleSelectSuggestion}
+                onSendMessage={handleSendMessage}
+                isGenerating={isGenerating}
+                onStopGeneration={handleStopGeneration}
+                onOpenVoiceMode={() => setIsVoiceOpen(true)}
+              />
             ) : (
               <ChatConversation
                 messages={activeConversation ? activeConversation.messages : []}
@@ -978,6 +1152,7 @@ export const AIMentorPage: React.FC = () => {
                 onStopGeneration={handleStopGeneration}
                 onSelectFollowUp={(prompt) => handleSendMessage(prompt)}
                 onRetry={handleRetryMessage}
+                onRegenerate={handleRegenerateResponse}
                 isOfflineDemo={!backendStatus.isConnected}
                 feedbackByMessageId={feedbackByMessageId}
                 onSubmitFeedback={handleSubmitFeedback}
@@ -985,14 +1160,35 @@ export const AIMentorPage: React.FC = () => {
             )}
           </div>
 
-          {/* Bottom Docked Message Composer */}
-          <MessageComposer
-            onSendMessage={handleSendMessage}
-            isGenerating={isGenerating}
-            onOpenVoiceMode={() => setIsVoiceOpen(true)}
-          />
+          {/* Single Bottom Docked Message Composer (Active chat / evaluation only) */}
+          {(!showWelcome || Boolean(currentEvaluation)) && (
+            <MessageComposer
+              variant="docked"
+              onSendMessage={handleSendMessage}
+              isGenerating={isGenerating}
+              onStopGeneration={handleStopGeneration}
+              onOpenVoiceMode={() => setIsVoiceOpen(true)}
+              activeProjectTitle={projectBundle?.project.title}
+            />
+          )}
         </main>
+
+        {/* Collapsible Project Context Side Panel */}
+        <ProjectContextPanel
+          isOpen={contextPanelOpen}
+          onClose={() => setContextPanelOpen(false)}
+          workspaces={workspaces}
+          selectedProjectId={selectedProjectId}
+          onSelectProject={(id) => setSelectedProjectId(id)}
+          bundle={projectBundle}
+          isLoading={isLoadingWorkspace}
+          error={workspaceContextError}
+          isAuthenticated={Boolean(currentUser)}
+          onRetryLoad={() => void loadAuthorizedWorkspaces()}
+          onQuickAsk={(prompt) => void handleSendMessage(prompt)}
+        />
       </div>
+    </div>
 
       {/* Voice Mode Preview Modal */}
       <VoiceModePreview

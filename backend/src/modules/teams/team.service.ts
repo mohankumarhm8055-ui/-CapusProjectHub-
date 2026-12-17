@@ -1,5 +1,5 @@
 import type { AuthUser } from '../../middleware/auth.middleware.js'
-import { UserRepository } from '../auth/user.model.js'
+import { assertStudentProjectEligibility, UserRepository } from '../auth/user.model.js'
 import { academicNotificationService } from '../notifications/notification.service.js'
 import { proposalRepository } from '../proposals/proposal.model.js'
 import { AuditLogRepository } from '../repository/auditLog.model.js'
@@ -86,6 +86,12 @@ export class TeamService {
       throw httpError(403, 'FORBIDDEN', 'Only registered students can create project teams.')
     }
 
+    const ownerUser = await UserRepository.findById(actor.id)
+    if (!ownerUser || !ownerUser.isActive) {
+      throw httpError(403, 'ACCOUNT_INACTIVE', 'Your student account must be active to create a team.')
+    }
+    assertStudentProjectEligibility(ownerUser)
+
     const project = await ProjectRepository.findById(input.projectId)
     if (!project || project.sourceType !== 'STUDENT_SUBMISSION') {
       throw httpError(404, 'PROJECT_NOT_FOUND', 'Active student project registration was not found.')
@@ -101,11 +107,6 @@ export class TeamService {
     const existing = await ProjectTeamRepository.findByProjectId(project.id)
     if (existing) {
       throw httpError(409, 'TEAM_ALREADY_EXISTS', 'An active team already exists for this project.')
-    }
-
-    const ownerUser = await UserRepository.findById(actor.id)
-    if (!ownerUser || !ownerUser.isActive) {
-      throw httpError(403, 'ACCOUNT_INACTIVE', 'Your student account must be active to create a team.')
     }
 
     const maxMembers = input.maxMembers ?? DEFAULT_MAX_TEAM_SIZE
@@ -308,7 +309,13 @@ export class TeamService {
     }
 
     const project = await ProjectRepository.findById(team.projectId)
+    let responderUsn: string | undefined
+    let responderDept: string | undefined
     if (decision === 'ACCEPT') {
+      const responder = await UserRepository.findById(actor.id)
+      assertStudentProjectEligibility(responder)
+      responderUsn = responder?.usnOrEmployeeId
+      responderDept = responder?.department
       this.assertTeamEditable(actor, team, project?.reviewStatus)
       const acceptedCount = team.members.filter((m) => m.invitationStatus === 'ACCEPTED').length
       if (acceptedCount >= team.maxMembers) {
@@ -323,7 +330,15 @@ export class TeamService {
     const now = new Date()
     const nextStatus = decision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED'
     const nextMembers = team.members.map((m) =>
-      m.studentId === actor.id ? { ...m, invitationStatus: nextStatus as any, respondedAt: now } : m
+      m.studentId === actor.id
+        ? {
+            ...m,
+            usnOrEmployeeId: decision === 'ACCEPT' ? responderUsn ?? m.usnOrEmployeeId : m.usnOrEmployeeId,
+            department: decision === 'ACCEPT' ? responderDept ?? m.department : m.department,
+            invitationStatus: nextStatus as any,
+            respondedAt: now,
+          }
+        : m
     )
 
     const updated = (await ProjectTeamRepository.update(team.id, { members: nextMembers }))!
