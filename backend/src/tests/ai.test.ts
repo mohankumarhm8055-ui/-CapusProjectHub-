@@ -417,4 +417,360 @@ describe('AI Project Mentor Backend API Test Suite', () => {
       await inMemoryProjectStore.clear()
     }
   })
+
+  test('12. GroqAIProvider uses OpenAI-compatible Bearer header and streams SSE tokens', async () => {
+    const { GroqAIProvider } = await import('../modules/ai/ai.provider.js')
+    const groq = new GroqAIProvider(
+      'gsk_test_groq_secret',
+      'openai/gpt-oss-20b',
+      'https://api.groq.com/openai/v1'
+    )
+    const origFetch = globalThis.fetch
+    let seenUrl = ''
+    let seenAuth = ''
+    let seenModel = ''
+
+    const encoder = new TextEncoder()
+    globalThis.fetch = (async (input: any, init?: any) => {
+      seenUrl = String(input)
+      seenAuth = init?.headers?.Authorization || ''
+      const body = JSON.parse(String(init?.body || '{}'))
+      seenModel = body.model
+
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('data: {"choices":[{"delta":{"content":"Groq "}}]}\n\n')
+          )
+          controller.enqueue(
+            encoder.encode('data: {"choices":[{"delta":{"content":"live stream"}}]}\n\n')
+          )
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+          controller.close()
+        },
+      })
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    }) as typeof fetch
+
+    try {
+      const tokens: string[] = []
+      let completedText = ''
+      let completedMeta: any = null
+
+      await groq.streamResponse(
+        { messages: [{ role: 'user', content: 'Review architecture' }] },
+        {
+          onToken: (t) => {
+            tokens.push(t)
+          },
+          onComplete: (txt, meta) => {
+            completedText = txt
+            completedMeta = meta
+          },
+          onError: (e) => {
+            throw e
+          },
+        }
+      )
+
+      assert.strictEqual(seenUrl, 'https://api.groq.com/openai/v1/chat/completions')
+      assert.strictEqual(seenAuth, 'Bearer gsk_test_groq_secret')
+      assert.strictEqual(seenModel, 'openai/gpt-oss-20b')
+      assert.deepStrictEqual(tokens, ['Groq ', 'live stream'])
+      assert.strictEqual(completedText, 'Groq live stream')
+      assert.strictEqual(completedMeta.provider, 'groq')
+      assert.strictEqual(completedMeta.providerMode, 'LIVE')
+      assert.strictEqual(completedMeta.isFallback, false)
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
+
+  test('13. Live AI prompt omits mock answer anchoring and scrubs PII before external transmission', async () => {
+    const { config } = await import('../config/env.js')
+    const { aiService } = await import('../modules/ai/ai.service.js')
+
+    const prevProvider = config.AI_PROVIDER
+    const prevFallback = config.AI_FALLBACK_PROVIDER
+    const prevGeminiKey = config.GEMINI_API_KEY
+    const origFetch = globalThis.fetch
+
+    let capturedSystemPrompt = ''
+    let capturedUserPrompt = ''
+
+    ;(config as any).AI_PROVIDER = 'gemini'
+    ;(config as any).AI_FALLBACK_PROVIDER = 'none'
+    ;(config as any).GEMINI_API_KEY = 'AIzaTestFakeKeyForPiiCheck99'
+
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input)
+      if (!url.includes('generativelanguage.googleapis.com')) {
+        return origFetch(input, init)
+      }
+      const parsed = JSON.parse(String(init?.body || '{}'))
+      capturedSystemPrompt = parsed.systemInstruction?.parts?.[0]?.text || ''
+      capturedUserPrompt = parsed.contents?.[parsed.contents.length - 1]?.parts?.[0]?.text || ''
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Clean live response.' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as typeof fetch
+
+    try {
+      const convRes = await fetch(`${baseUrl}/api/ai/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student1.headers },
+        body: JSON.stringify({ title: 'PII & Un-anchored Prompt Check' }),
+      })
+      const conv = (await convRes.json()).data
+
+      const res = await fetch(`${baseUrl}/api/ai/conversations/${conv.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student1.headers },
+        body: JSON.stringify({
+          content:
+            'Help me scope my attendance project; contact student1@college.edu or 1RV23CS045, phone 9876543210.',
+          stream: false,
+        }),
+      })
+
+      assert.strictEqual(res.status, 200)
+      const json = await res.json()
+      assert.strictEqual(json.data.providerMetadata.providerMode, 'LIVE')
+      assert.strictEqual(json.data.providerMetadata.isFallback, false)
+      assert.strictEqual(
+        capturedSystemPrompt.includes('[MENTOR_ANALYSIS_AND_DRAFT_EVIDENCE]'),
+        false,
+        'Live LLM prompt must not inject boilerplate mock draft responses'
+      )
+      assert.strictEqual(capturedUserPrompt.includes('student1@college.edu'), false)
+      assert.strictEqual(capturedUserPrompt.includes('1RV23CS045'), false)
+      assert.strictEqual(capturedUserPrompt.includes('9876543210'), false)
+      assert.ok(capturedUserPrompt.includes('[EMAIL_REDACTED]'))
+      assert.ok(capturedUserPrompt.includes('[USN_REDACTED]'))
+      assert.ok(capturedUserPrompt.includes('[PHONE_REDACTED]'))
+    } finally {
+      globalThis.fetch = origFetch
+      ;(config as any).AI_PROVIDER = prevProvider
+      ;(config as any).AI_FALLBACK_PROVIDER = prevFallback
+      ;(config as any).GEMINI_API_KEY = prevGeminiKey
+      aiService.resetProviderToConfig()
+    }
+  })
+
+  test('14. Streaming failover transitions Gemini -> Groq -> Mock cleanly without duplicating user messages', async () => {
+    const { config } = await import('../config/env.js')
+    const { aiService } = await import('../modules/ai/ai.service.js')
+    const { aiQuotaService } = await import('../modules/ai/aiQuota.service.js')
+
+    const prevProvider = config.AI_PROVIDER
+    const prevFallback = config.AI_FALLBACK_PROVIDER
+    const prevGeminiKey = config.GEMINI_API_KEY
+    const prevGroqKey = config.GROQ_API_KEY
+    const origFetch = globalThis.fetch
+
+    ;(config as any).AI_PROVIDER = 'gemini'
+    ;(config as any).AI_FALLBACK_PROVIDER = 'groq'
+    ;(config as any).GEMINI_API_KEY = 'AIzaTestFailoverKey99'
+    ;(config as any).GROQ_API_KEY = 'gsk_test_failover_key99'
+    aiQuotaService.clearInMemory()
+
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input)
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response('Quota exceeded', { status: 429 })
+      }
+      if (url.includes('api.groq.com')) {
+        return new Response('Groq temporarily overloaded', { status: 503 })
+      }
+      return origFetch(input, init)
+    }) as typeof fetch
+
+    try {
+      const convRes = await fetch(`${baseUrl}/api/ai/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student1.headers },
+        body: JSON.stringify({ title: 'Failover SSE Check' }),
+      })
+      const conv = (await convRes.json()).data
+
+      const sseRes = await fetch(`${baseUrl}/api/ai/conversations/${conv.id}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          ...student1.headers,
+        },
+        body: JSON.stringify({
+          content: 'Explain microservice boundaries for student project.',
+          stream: true,
+        }),
+      })
+      assert.strictEqual(sseRes.status, 200)
+      const sseText = await sseRes.text()
+      assert.ok(sseText.includes('"type":"done"'), `Actual SSE text: ${sseText.slice(0, 600)}`)
+
+      const convDetailsRes = await fetch(`${baseUrl}/api/ai/conversations/${conv.id}`, {
+        headers: student1.headers,
+      })
+      const convDetails = await convDetailsRes.json()
+      const msgs = convDetails.data.messages
+      const userMsgs = msgs.filter((m: any) => m.role === 'user')
+      const assistantMsgs = msgs.filter((m: any) => m.role === 'assistant')
+
+      assert.strictEqual(userMsgs.length, 1, 'User prompt must only be persisted once during failover')
+      assert.strictEqual(assistantMsgs.length, 1)
+      assert.strictEqual(assistantMsgs[0].providerMetadata.provider, 'mock')
+      assert.strictEqual(assistantMsgs[0].providerMetadata.providerMode, 'DETERMINISTIC_FALLBACK')
+      assert.strictEqual(assistantMsgs[0].providerMetadata.isFallback, true)
+      assert.ok(
+        String(assistantMsgs[0].providerMetadata.fallbackReason || '').toLowerCase().includes('gemini'),
+        'Fallback reason should document Gemini upstream failure'
+      )
+      assert.ok(
+        String(assistantMsgs[0].providerMetadata.fallbackReason || '').toLowerCase().includes('groq'),
+        'Fallback reason should document Groq secondary upstream failure'
+      )
+    } finally {
+      globalThis.fetch = origFetch
+      ;(config as any).AI_PROVIDER = prevProvider
+      ;(config as any).AI_FALLBACK_PROVIDER = prevFallback
+      ;(config as any).GEMINI_API_KEY = prevGeminiKey
+      ;(config as any).GROQ_API_KEY = prevGroqKey
+      aiQuotaService.clearInMemory()
+      aiService.resetProviderToConfig()
+    }
+  })
+
+  test('15. Per-user daily live quota limits upstream calls and enforces deterministic fallback after cap', async () => {
+    const { config } = await import('../config/env.js')
+    const { aiQuotaService } = await import('../modules/ai/aiQuota.service.js')
+
+    const prevProvider = config.AI_PROVIDER
+    const prevFallback = config.AI_FALLBACK_PROVIDER
+    const prevGeminiKey = config.GEMINI_API_KEY
+    const prevLimit = config.AI_USER_DAILY_LIVE_LIMIT
+    const origFetch = globalThis.fetch
+
+    ;(config as any).AI_PROVIDER = 'gemini'
+    ;(config as any).AI_FALLBACK_PROVIDER = 'mock'
+    ;(config as any).GEMINI_API_KEY = 'AIzaTestQuotaLimitKey99'
+    ;(config as any).AI_USER_DAILY_LIVE_LIMIT = 1
+    aiQuotaService.clearInMemory()
+
+    let liveFetchCount = 0
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input)
+      if (!url.includes('generativelanguage.googleapis.com')) {
+        return origFetch(input, init)
+      }
+      liveFetchCount++
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'First live call succeeded.' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as typeof fetch
+
+    try {
+      const convRes = await fetch(`${baseUrl}/api/ai/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student2.headers },
+        body: JSON.stringify({ title: 'Quota Protection Check' }),
+      })
+      const conv = (await convRes.json()).data
+
+      const firstRes = await fetch(`${baseUrl}/api/ai/conversations/${conv.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student2.headers },
+        body: JSON.stringify({ content: 'First live query', stream: false }),
+      })
+      const firstBody = await firstRes.json()
+      assert.strictEqual(firstBody.data.providerMetadata.providerMode, 'LIVE')
+      assert.strictEqual(liveFetchCount, 1)
+
+      const secondRes = await fetch(`${baseUrl}/api/ai/conversations/${conv.id}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...student2.headers },
+        body: JSON.stringify({ content: 'Second query hits quota cap', stream: false }),
+      })
+      assert.strictEqual(secondRes.status, 200)
+      const secondBody = await secondRes.json()
+      assert.strictEqual(secondBody.data.providerMetadata.provider, 'mock')
+      assert.strictEqual(
+        secondBody.data.providerMetadata.providerMode,
+        'DETERMINISTIC_FALLBACK'
+      )
+      assert.ok(
+        String(secondBody.data.providerMetadata.fallbackReason || '').includes('quota')
+      )
+      assert.strictEqual(liveFetchCount, 1, 'External provider must not be called past quota')
+
+      const quotaRes = await fetch(`${baseUrl}/api/ai/quota`, { headers: student2.headers })
+      assert.strictEqual(quotaRes.status, 200)
+      const quotaJson = await quotaRes.json()
+      assert.strictEqual(quotaJson.data.used, 1)
+      assert.strictEqual(quotaJson.data.limit, 1)
+      assert.strictEqual(quotaJson.data.exceeded, true)
+    } finally {
+      globalThis.fetch = origFetch
+      ;(config as any).AI_PROVIDER = prevProvider
+      ;(config as any).AI_FALLBACK_PROVIDER = prevFallback
+      ;(config as any).GEMINI_API_KEY = prevGeminiKey
+      ;(config as any).AI_USER_DAILY_LIVE_LIMIT = prevLimit
+      aiQuotaService.clearInMemory()
+    }
+  })
+
+  test('16. GET /api/ai/status exposes safe runtime mode metadata with zero secret leaks', async () => {
+    const res = await fetch(`${baseUrl}/api/ai/status`)
+    assert.strictEqual(res.status, 200)
+    const body = await res.json()
+    assert.strictEqual(body.success, true)
+    assert.strictEqual(body.data.activeProvider, 'mock')
+    assert.strictEqual(body.data.providerMode, 'DETERMINISTIC_FALLBACK')
+    assert.strictEqual(typeof body.data.dailyLiveLimitPerUser, 'number')
+    const serialized = JSON.stringify(body)
+    assert.strictEqual(serialized.includes('API_KEY'), false)
+    assert.strictEqual(serialized.includes('AIza'), false)
+    assert.strictEqual(serialized.includes('AQ.'), false)
+    assert.strictEqual(serialized.includes('gsk_'), false)
+  })
+
+  test('17. Redacts Google AQ. and AIza API tokens in both external prompts and error messages', async () => {
+    const { sanitizeForExternalAI } = await import('../modules/ai/aiQuota.service.js')
+    const { GeminiAIProvider } = await import('../modules/ai/ai.provider.js')
+
+    const fakeAqToken = 'AQ.Ab8RN6L_testFakeGoogleExpressToken9876543210'
+    const fakeAiZaToken = 'AIzaSyTestFakeGoogleKey9876543210abcd'
+    const sanitized = sanitizeForExternalAI(
+      `Debug error using ${fakeAqToken} and ${fakeAiZaToken}`
+    )
+    assert.strictEqual(sanitized.includes('AQ.'), false)
+    assert.strictEqual(sanitized.includes('AIza'), false)
+    assert.ok(sanitized.includes('[SECRET_REDACTED]'))
+
+    const origFetch = globalThis.fetch
+    const p = new GeminiAIProvider(fakeAqToken, 'gemini-3.5-flash-lite')
+    globalThis.fetch = (async () =>
+      new Response(`Upstream failure echoing ${fakeAqToken}`, { status: 500 })) as typeof fetch
+
+    try {
+      await assert.rejects(
+        () => p.generateResponse({ messages: [{ role: 'user', content: 'hi' }] }),
+        (err: any) => {
+          const msg = String(err?.message || '')
+          return !msg.includes('AQ.') && msg.includes('[REDACTED]')
+        }
+      )
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
 })

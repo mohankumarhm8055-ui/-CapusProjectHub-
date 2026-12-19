@@ -35,8 +35,19 @@ export function getProjectCoverFallback(title: string, category = 'Capstone Proj
   const safeTitle = (title || 'Academic Project').trim()
   const safeCategory = (category || 'Academic Capstone').trim().slice(0, 32)
   const palette = COVER_PALETTES[hashSeed(safeTitle + safeCategory) % COVER_PALETTES.length]
-  const line1 = escapeXml(safeTitle.slice(0, 34))
-  const line2 = safeTitle.length > 34 ? escapeXml(safeTitle.slice(34, 68)) : ''
+  let line1Raw = safeTitle
+  let line2Raw = ''
+  if (safeTitle.length > 34) {
+    const breakIdx = safeTitle.lastIndexOf(' ', 34)
+    const splitAt = breakIdx >= 16 ? breakIdx : 34
+    line1Raw = safeTitle.slice(0, splitAt).trim()
+    line2Raw = safeTitle.slice(splitAt).trim()
+    if (line2Raw.length > 34) {
+      line2Raw = `${line2Raw.slice(0, 31).trimEnd()}...`
+    }
+  }
+  const line1 = escapeXml(line1Raw)
+  const line2 = line2Raw ? escapeXml(line2Raw) : ''
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450" fill="none">
     <defs>

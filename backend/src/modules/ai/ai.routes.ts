@@ -32,6 +32,9 @@ router.use('/comparisons', comparisonRoutes)
 router.use(authenticate)
 router.use(aiRateLimiter)
 
+// Authenticated daily live quota status
+router.get('/quota', AIController.getQuota)
+
 // Personalization Learning Profile endpoints (strictly owner-scoped via req.user.id)
 router.get('/learning-profile', AIController.getLearningProfile)
 router.patch('/learning-profile', AIController.updateLearningProfile)

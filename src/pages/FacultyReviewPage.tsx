@@ -827,6 +827,7 @@ export const FacultyReviewPage: React.FC = () => {
                   {/* Filter Controls */}
                   <div className="bg-white rounded-2xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                     <select
+                      aria-label="Filter by assigned project"
                       value={projectFilter}
                       onChange={(e) => setProjectFilter(e.target.value)}
                       className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
@@ -840,6 +841,7 @@ export const FacultyReviewPage: React.FC = () => {
                     </select>
 
                     <select
+                      aria-label="Filter by scheduled activity"
                       value={activityFilter}
                       onChange={(e) => setActivityFilter(e.target.value)}
                       className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
@@ -862,6 +864,7 @@ export const FacultyReviewPage: React.FC = () => {
 
                     <input
                       type="text"
+                      aria-label="Filter by student or project"
                       value={teamSearch}
                       onChange={(e) => setTeamSearch(e.target.value)}
                       placeholder="Filter by student or project..."

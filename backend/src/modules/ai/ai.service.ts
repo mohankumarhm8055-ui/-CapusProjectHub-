@@ -1,7 +1,13 @@
-import { getAIProvider, SYSTEM_MENTOR_PROMPT } from './ai.provider.js'
+import { config } from '../../config/env.js'
+import {
+  getAIProvider,
+  getAIProviderChain,
+  SYSTEM_MENTOR_PROMPT,
+} from './ai.provider.js'
 import { conversationService } from './conversation.service.js'
 import { IMessage } from './message.model.js'
-import { AIMessagePayload, IAIProvider } from './ai.types.js'
+import { AIMessagePayload, AIProviderMode, IAIProvider } from './ai.types.js'
+import { aiQuotaService, sanitizeForExternalAI } from './aiQuota.service.js'
 import { repositorySearchService } from '../repository/repository.search.service.js'
 import { knowledgeService } from './knowledge/knowledge.service.js'
 import { conversationalEngine } from './conversational-engine/conversational.engine.js'
@@ -16,17 +22,55 @@ import {
 
 export class AIService {
   private provider: IAIProvider
+  private hasCustomProvider: boolean
 
   constructor(customProvider?: IAIProvider) {
+    this.hasCustomProvider = Boolean(customProvider)
     this.provider = customProvider || getAIProvider()
   }
 
   setProvider(provider: IAIProvider) {
     this.provider = provider
+    this.hasCustomProvider = true
+  }
+
+  resetProviderToConfig() {
+    this.hasCustomProvider = false
+    this.provider = getAIProvider()
+  }
+
+  getProviderChain() {
+    return getAIProviderChain(this.hasCustomProvider ? this.provider : undefined)
   }
 
   getProviderName(): string {
-    return this.provider.name
+    const chain = this.getProviderChain()
+    return chain.providers[0]?.name || this.provider.name
+  }
+
+  getRuntimeStatus(): {
+    activeProvider: string
+    configuredProvider: string
+    fallbackProvider: string
+    autoFallbackEnabled: boolean
+    activeModel: string
+    providerMode: AIProviderMode
+    liveProviderConfigured: boolean
+    dailyLiveLimitPerUser: number
+  } {
+    const chain = this.getProviderChain()
+    const primaryActive = chain.providers[0] || this.provider
+    const isLive = primaryActive.name !== 'mock'
+    return {
+      activeProvider: primaryActive.name,
+      configuredProvider: this.hasCustomProvider ? primaryActive.name : chain.primaryName,
+      fallbackProvider: chain.secondaryName,
+      autoFallbackEnabled: chain.autoFallback,
+      activeModel: primaryActive.model || 'campusprojecthub-academic-v1-mock',
+      providerMode: isLive ? 'LIVE' : 'DETERMINISTIC_FALLBACK',
+      liveProviderConfigured: chain.providers.some((p) => p.name !== 'mock'),
+      dailyLiveLimitPerUser: config.AI_USER_DAILY_LIVE_LIMIT,
+    }
   }
 
   /**
@@ -215,18 +259,75 @@ ${formattedMatches.join('\n\n')}
     }
   }
 
+  private buildLiveBudgetedPrompt(
+    sections: {
+      basePrompt: string
+      workspaceContext: string
+      stateSummary: string
+      repoContext: string
+      knowledgeContext: string
+      adaptiveDirective: string
+    },
+    maxChars: number
+  ): string {
+    const priorityBlock = [
+      sections.basePrompt,
+      sections.workspaceContext,
+      sections.stateSummary ? sanitizeForExternalAI(sections.stateSummary) : '',
+      sections.adaptiveDirective,
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    const remainingBudget = Math.max(0, maxChars - priorityBlock.length)
+    let repoSection = sections.repoContext
+      ? sanitizeForExternalAI(sections.repoContext)
+      : ''
+    let knowledgeSection = sections.knowledgeContext
+      ? sanitizeForExternalAI(sections.knowledgeContext)
+      : ''
+
+    if (repoSection.length + knowledgeSection.length > remainingBudget) {
+      const repoCap = Math.floor(remainingBudget * 0.6)
+      const knowledgeCap = Math.max(0, remainingBudget - repoCap)
+      if (repoSection.length > repoCap) {
+        repoSection = repoCap > 120 ? `${repoSection.slice(0, repoCap - 3)}...` : ''
+      }
+      if (knowledgeSection.length > knowledgeCap) {
+        knowledgeSection =
+          knowledgeCap > 120 ? `${knowledgeSection.slice(0, knowledgeCap - 3)}...` : ''
+      }
+    }
+
+    const assembled = [
+      sections.basePrompt,
+      sections.workspaceContext,
+      sections.stateSummary ? sanitizeForExternalAI(sections.stateSummary) : '',
+      repoSection,
+      knowledgeSection,
+      sections.adaptiveDirective,
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    return assembled.length > maxChars ? assembled.slice(0, maxChars) : assembled
+  }
+
   /**
-   * Builds the grounded system prompt, repository context, and conversation history window
-   * without duplicating repository queries when ConversationalEngine already retrieved matches.
+   * Builds separate live-LLM and deterministic-fallback prompts without anchoring live models
+   * on boilerplate mock responses, while respecting PII boundaries and free-tier token budgets.
    */
   private async preparePromptContext(
     conversationId: string,
     ownerId: string,
     userPrompt: string,
     history: IMessage[],
-    projectSnapshot: AuthorizedProjectSnapshot | null = null
+    projectSnapshot: AuthorizedProjectSnapshot | null = null,
+    hasLiveCandidate = false
   ): Promise<{
-    effectiveSystemPrompt: string
+    liveSystemPrompt: string
+    mockFallbackSystemPrompt: string
+    liveMessages: AIMessagePayload[]
     formattedMessages: AIMessagePayload[]
     telemetry: {
       retrievalLatencyMs: number
@@ -246,7 +347,7 @@ ${formattedMatches.join('\n\n')}
     let retrievedRecordsCount = turnResult.retrievalTelemetry?.retrievedCount || 0
     let retrievalFailed = turnResult.retrievalTelemetry?.failed || false
 
-    if (this.provider.name !== 'mock' || turnResult.retrievalTelemetry?.failed) {
+    if (hasLiveCandidate || turnResult.retrievalTelemetry?.failed) {
       const repoResult = await this.buildRepositoryContext(
         userPrompt,
         turnResult.updatedContext?.currentProjectIdea,
@@ -265,20 +366,29 @@ ${formattedMatches.join('\n\n')}
     const workspaceContext = projectSnapshot ? formatProjectContextForPrompt(projectSnapshot) : ''
     const projectAwareOverride = buildProjectAwareMockMentorResponse(userPrompt, projectSnapshot)
 
-    let effectiveSystemPrompt = SYSTEM_MENTOR_PROMPT
-    if (workspaceContext) effectiveSystemPrompt += workspaceContext
-    if (stateSummary) effectiveSystemPrompt += stateSummary
-    if (repoContext) effectiveSystemPrompt += `\n${repoContext}`
-    if (knowledgeContext) effectiveSystemPrompt += `\n\n${knowledgeContext}`
-
     const level = turnResult.updatedContext?.technicalExperience || 'intermediate'
     const langPref = turnResult.updatedContext?.languagePreference || 'auto'
 
-    if (this.provider.name === 'mock') {
-      effectiveSystemPrompt += `\n\n[CONVERSATIONAL_ENGINE_RESPONSE]\n${projectAwareOverride || turnResult.responseMarkdown}`
-    } else {
-      effectiveSystemPrompt += `\n\n[ADAPTIVE_TEACHING_DIRECTIVE]\nAdapt explanation depth cleanly for a **${level}** student without reducing technical accuracy. Language preference: ${langPref} (preserve English programming keywords, library names, and API names untranslated).\n\n[MENTOR_ANALYSIS_AND_DRAFT_EVIDENCE]\n${projectAwareOverride || turnResult.responseMarkdown}\n\nRespond like a thoughtful academic mentor grounded strictly in the verified facts above. Keep source attribution explicit, ask at most one unasked follow-up question, and never fabricate missing details or percentage scores.`
-    }
+    const adaptiveDirective = `\n\n[ADAPTIVE_TEACHING_DIRECTIVE]\nAdapt technical depth for a **${level}** engineering student without reducing accuracy. Language preference: ${langPref} (keep code identifiers, library names, and API names in English). Use verified [AUTHORIZED_PROJECT_WORKSPACE_CONTEXT] and [COLLEGE REPOSITORY INTELLIGENCE DETECTED] facts strictly when present; ask at most one focused clarifying question if essential requirements are missing, and never fabricate links, team members, or evaluation scores.`
+
+    const liveSystemPrompt = this.buildLiveBudgetedPrompt(
+      {
+        basePrompt: SYSTEM_MENTOR_PROMPT,
+        workspaceContext,
+        stateSummary,
+        repoContext,
+        knowledgeContext: knowledgeContext || '',
+        adaptiveDirective,
+      },
+      config.AI_MAX_INPUT_CHARS
+    )
+
+    let mockFallbackSystemPrompt = SYSTEM_MENTOR_PROMPT
+    if (workspaceContext) mockFallbackSystemPrompt += workspaceContext
+    if (stateSummary) mockFallbackSystemPrompt += stateSummary
+    if (repoContext) mockFallbackSystemPrompt += `\n${repoContext}`
+    if (knowledgeContext) mockFallbackSystemPrompt += `\n\n${knowledgeContext}`
+    mockFallbackSystemPrompt += `\n\n[CONVERSATIONAL_ENGINE_RESPONSE]\n${projectAwareOverride || turnResult.responseMarkdown}`
 
     // Selective recent window (6 turns) backed by structured summary above rather than sending full raw history
     const formattedMessages: AIMessagePayload[] = history.slice(-6).map((m) => ({
@@ -286,15 +396,22 @@ ${formattedMatches.join('\n\n')}
       content: m.content,
     }))
 
+    const liveMessages: AIMessagePayload[] = formattedMessages.map((m) => ({
+      role: m.role,
+      content: sanitizeForExternalAI(m.content),
+    }))
+
     return {
-      effectiveSystemPrompt,
+      liveSystemPrompt,
+      mockFallbackSystemPrompt,
+      liveMessages,
       formattedMessages,
       telemetry: { retrievalLatencyMs, retrievedRecordsCount, retrievalFailed },
     }
   }
 
   /**
-   * Generates a non-streaming academic mentor response and persists it
+   * Generates a non-streaming academic mentor response with Primary -> Secondary -> Mock failover and persistence
    */
   async generateMentorResponse(
     conversationId: string,
@@ -315,32 +432,95 @@ ${formattedMatches.join('\n\n')}
     await conversationService.addMessage(conversationId, ownerId, 'user', userPrompt)
     const history = await conversationService.getConversationMessages(conversationId, ownerId)
 
-    const { effectiveSystemPrompt, formattedMessages, telemetry } = await this.preparePromptContext(
+    const chain = this.getProviderChain()
+    const hasLiveCandidate = chain.providers.some((p) => p.name !== 'mock')
+
+    const {
+      liveSystemPrompt,
+      mockFallbackSystemPrompt,
+      liveMessages,
+      formattedMessages,
+      telemetry,
+    } = await this.preparePromptContext(
       conversationId,
       ownerId,
       userPrompt,
       history,
-      projectSnapshot
+      projectSnapshot,
+      hasLiveCandidate
     )
 
-    let aiRes
-    try {
-      aiRes = await this.provider.generateResponse({
-        messages: formattedMessages,
-        systemPrompt: effectiveSystemPrompt,
-        temperature: this.provider.name === 'mock' ? 0.7 : 0.35,
-        maxTokens: 3072,
-      })
-    } catch (providerErr: any) {
-      const err: any = new Error(
-        `AI provider request failed (${providerErr?.message || 'timeout or upstream error'}). Please retry shortly.`
-      )
-      err.statusCode = 502
-      err.code = 'AI_PROVIDER_UNAVAILABLE'
-      throw err
+    let liveQuotaChecked = false
+    let liveQuotaAllowed = true
+    const fallbackReasons: string[] = []
+    let finalRes: any = null
+
+    for (let i = 0; i < chain.providers.length; i++) {
+      const candidate = chain.providers[i]
+      const isMock = candidate.name === 'mock'
+
+      if (!isMock) {
+        if (!liveQuotaChecked) {
+          liveQuotaChecked = true
+          const quotaCheck = await aiQuotaService.checkAndConsumeLiveQuota(ownerId)
+          liveQuotaAllowed = quotaCheck.allowed
+          if (!liveQuotaAllowed) {
+            fallbackReasons.push(
+              `Per-user daily live AI quota (${quotaCheck.status.limit}/day) reached.`
+            )
+          }
+        }
+        if (!liveQuotaAllowed) {
+          continue
+        }
+      }
+
+      try {
+        const res = await candidate.generateResponse({
+          messages: isMock ? formattedMessages : liveMessages,
+          systemPrompt: isMock ? mockFallbackSystemPrompt : liveSystemPrompt,
+          temperature: isMock ? 0.7 : 0.35,
+          maxTokens: isMock ? 3072 : 2048,
+        })
+
+        if (!res || typeof res.content !== 'string' || !res.content.trim()) {
+          const emptyErr: any = new Error(`${candidate.name} returned an empty response.`)
+          emptyErr.code = 'INVALID_AI_RESPONSE'
+          throw emptyErr
+        }
+
+        const providerMode: AIProviderMode = isMock ? 'DETERMINISTIC_FALLBACK' : 'LIVE'
+        const isFallback = isMock || i > 0
+        let fallbackReason = fallbackReasons.length > 0 ? fallbackReasons.join(' | ') : undefined
+        if (!fallbackReason && isMock && chain.primaryName !== 'mock') {
+          fallbackReason = `Live provider (${chain.primaryName}) unavailable or unconfigured.`
+        }
+
+        finalRes = {
+          ...res,
+          providerMode,
+          isFallback,
+          fallbackReason,
+        }
+        break
+      } catch (providerErr: any) {
+        const msg = providerErr?.message || `${candidate.name} upstream error`
+        fallbackReasons.push(msg)
+        if (i === chain.providers.length - 1) {
+          const err: any = new Error(
+            `AI provider request failed (${fallbackReasons.join(' | ')}). Please retry shortly.`
+          )
+          err.statusCode = 502
+          err.code =
+            providerErr?.code === 'INVALID_AI_RESPONSE'
+              ? 'INVALID_AI_RESPONSE'
+              : 'AI_PROVIDER_UNAVAILABLE'
+          throw err
+        }
+      }
     }
 
-    if (!aiRes || typeof aiRes.content !== 'string' || !aiRes.content.trim()) {
+    if (!finalRes || typeof finalRes.content !== 'string' || !finalRes.content.trim()) {
       const err: any = new Error(
         'AI provider returned an empty or invalid response. No fabricated answer was saved.'
       )
@@ -355,12 +535,15 @@ ${formattedMatches.join('\n\n')}
       conversationId,
       ownerId,
       'assistant',
-      aiRes.content,
+      finalRes.content,
       'completed',
       {
-        provider: aiRes.provider,
-        model: aiRes.model,
-        tokensUsed: aiRes.tokensUsed,
+        provider: finalRes.provider,
+        model: finalRes.model,
+        providerMode: finalRes.providerMode,
+        isFallback: finalRes.isFallback,
+        fallbackReason: finalRes.fallbackReason,
+        tokensUsed: finalRes.tokensUsed,
         responseLatencyMs,
         retrievalLatencyMs: telemetry.retrievalLatencyMs,
         retrievedRecordsCount: telemetry.retrievedRecordsCount,
@@ -370,7 +553,7 @@ ${formattedMatches.join('\n\n')}
   }
 
   /**
-   * Generates a streaming response using Server-Sent Events (SSE)
+   * Generates a streaming response via SSE with clean pre-first-token Primary -> Secondary -> Mock failover
    */
   async streamMentorResponse(
     conversationId: string,
@@ -397,51 +580,155 @@ ${formattedMatches.join('\n\n')}
     await conversationService.addMessage(conversationId, ownerId, 'user', userPrompt)
     const history = await conversationService.getConversationMessages(conversationId, ownerId)
 
-    const { effectiveSystemPrompt, formattedMessages, telemetry } = await this.preparePromptContext(
+    const chain = this.getProviderChain()
+    const hasLiveCandidate = chain.providers.some((p) => p.name !== 'mock')
+
+    const {
+      liveSystemPrompt,
+      mockFallbackSystemPrompt,
+      liveMessages,
+      formattedMessages,
+      telemetry,
+    } = await this.preparePromptContext(
       conversationId,
       ownerId,
       userPrompt,
       history,
-      projectSnapshot
+      projectSnapshot,
+      hasLiveCandidate
     )
 
-    await this.provider.streamResponse(
-      {
-        messages: formattedMessages,
-        systemPrompt: effectiveSystemPrompt,
-        temperature: this.provider.name === 'mock' ? 0.7 : 0.35,
-        maxTokens: 3072,
-        abortSignal,
-      },
-      {
-        onToken: callbacks.onToken,
-        onComplete: async (fullText, metadata) => {
-          try {
-            if (!abortSignal?.aborted && (!fullText || !fullText.trim())) {
-              callbacks.onError(new Error('AI provider returned an empty response stream.'))
-              return
-            }
-            const assistantMsg = await conversationService.addMessage(
-              conversationId,
-              ownerId,
-              'assistant',
-              fullText,
-              abortSignal?.aborted ? 'interrupted' : 'completed',
-              {
-                ...metadata,
-                responseLatencyMs: Date.now() - startTime,
-                retrievalLatencyMs: telemetry.retrievalLatencyMs,
-                retrievedRecordsCount: telemetry.retrievedRecordsCount,
-                retrievalFailed: telemetry.retrievalFailed,
-              }
-            )
-            callbacks.onDone(assistantMsg)
-          } catch (err: any) {
-            callbacks.onError(err)
-          }
-        },
-        onError: callbacks.onError,
+    let liveQuotaChecked = false
+    let liveQuotaAllowed = true
+    const fallbackReasons: string[] = []
+
+    for (let i = 0; i < chain.providers.length; i++) {
+      const candidate = chain.providers[i]
+      const isMock = candidate.name === 'mock'
+
+      if (abortSignal?.aborted) {
+        return
       }
+
+      if (!isMock) {
+        if (!liveQuotaChecked) {
+          liveQuotaChecked = true
+          const quotaCheck = await aiQuotaService.checkAndConsumeLiveQuota(ownerId)
+          liveQuotaAllowed = quotaCheck.allowed
+          if (!liveQuotaAllowed) {
+            fallbackReasons.push(
+              `Per-user daily live AI quota (${quotaCheck.status.limit}/day) reached.`
+            )
+          }
+        }
+        if (!liveQuotaAllowed) {
+          continue
+        }
+      }
+
+      let emittedForCandidate = false
+      let terminalStreamFailure = false
+      let suppressedPreTokenError: Error | null = null
+
+      try {
+        await candidate.streamResponse(
+          {
+            messages: isMock ? formattedMessages : liveMessages,
+            systemPrompt: isMock ? mockFallbackSystemPrompt : liveSystemPrompt,
+            temperature: isMock ? 0.7 : 0.35,
+            maxTokens: isMock ? 3072 : 2048,
+            abortSignal,
+          },
+          {
+            onToken: (token) => {
+              emittedForCandidate = true
+              callbacks.onToken(token)
+            },
+            onComplete: async (fullText, metadata) => {
+              try {
+                if (abortSignal?.aborted && (!fullText || !fullText.trim())) {
+                  return
+                }
+                if (!abortSignal?.aborted && (!fullText || !fullText.trim())) {
+                  throw new Error(`${candidate.name} stream returned empty content.`)
+                }
+
+                const providerMode: AIProviderMode = isMock ? 'DETERMINISTIC_FALLBACK' : 'LIVE'
+                const isFallback = isMock || i > 0
+                let fallbackReason =
+                  fallbackReasons.length > 0 ? fallbackReasons.join(' | ') : undefined
+                if (!fallbackReason && isMock && chain.primaryName !== 'mock') {
+                  fallbackReason = `Live provider (${chain.primaryName}) unavailable or unconfigured.`
+                }
+
+                const assistantMsg = await conversationService.addMessage(
+                  conversationId,
+                  ownerId,
+                  'assistant',
+                  fullText,
+                  abortSignal?.aborted ? 'interrupted' : 'completed',
+                  {
+                    ...metadata,
+                    provider: metadata?.provider || candidate.name,
+                    model: metadata?.model || candidate.model,
+                    providerMode,
+                    isFallback,
+                    fallbackReason,
+                    responseLatencyMs: Date.now() - startTime,
+                    retrievalLatencyMs: telemetry.retrievalLatencyMs,
+                    retrievedRecordsCount: telemetry.retrievedRecordsCount,
+                    retrievalFailed: telemetry.retrievalFailed,
+                  }
+                )
+                callbacks.onDone(assistantMsg)
+              } catch (err: any) {
+                terminalStreamFailure = true
+                callbacks.onError(err)
+              }
+            },
+            onError: (err) => {
+              if (!emittedForCandidate && i < chain.providers.length - 1 && !abortSignal?.aborted) {
+                suppressedPreTokenError = err
+                return
+              }
+              terminalStreamFailure = true
+              callbacks.onError(err)
+            },
+          }
+        )
+        const preErr = suppressedPreTokenError as Error | null
+        if (preErr) {
+          fallbackReasons.push(
+            preErr.message || `${candidate.name} stream failed.`
+          )
+          continue
+        }
+        return
+      } catch (err: any) {
+        if (abortSignal?.aborted || emittedForCandidate || terminalStreamFailure) {
+          if (!terminalStreamFailure && !abortSignal?.aborted) {
+            callbacks.onError(err instanceof Error ? err : new Error(String(err)))
+          }
+          return
+        }
+        fallbackReasons.push(err?.message || `${candidate.name} stream failed.`)
+        if (i === chain.providers.length - 1) {
+          callbacks.onError(
+            new Error(
+              `All configured AI providers failed (${fallbackReasons.join(' | ')}).`
+            )
+          )
+          return
+        }
+      }
+    }
+
+    callbacks.onError(
+      new Error(
+        fallbackReasons.length > 0
+          ? fallbackReasons.join(' | ')
+          : 'No eligible AI provider was available to handle the request.'
+      )
     )
   }
 }

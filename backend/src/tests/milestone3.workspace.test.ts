@@ -492,4 +492,92 @@ describe('MILESTONE 3 — Complete Project Management System E2E & Security Suit
     assert.equal(persistedThread?.replies.length, 1)
     assert.ok(scheduleId)
   })
+
+  it('5. Workspace AI integrates live LLM with Zod JSON validation, PII scrubbing, and automatic fallback', async () => {
+    const { config } = await import('../config/env.js')
+    const { aiQuotaService } = await import('../modules/ai/aiQuota.service.js')
+
+    const prevProvider = config.AI_PROVIDER
+    const prevFallback = config.AI_FALLBACK_PROVIDER
+    const prevGroqKey = config.GROQ_API_KEY
+    const prevGeminiKey = config.GEMINI_API_KEY
+    const origFetch = globalThis.fetch
+
+    ;(config as any).AI_PROVIDER = 'groq'
+    ;(config as any).AI_FALLBACK_PROVIDER = 'mock'
+    ;(config as any).GROQ_API_KEY = 'gsk_workspace_test_key'
+    ;(config as any).GEMINI_API_KEY = undefined
+    aiQuotaService.clearInMemory()
+
+    let callIndex = 0
+    let capturedPromptPayload = ''
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input)
+      if (!url.includes('api.groq.com')) {
+        return origFetch(input, init)
+      }
+      callIndex++
+      capturedPromptPayload = String(init?.body || '')
+      if (callIndex === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    summary: 'Live weekly mentor review confirms milestone telemetry progress.',
+                    recommendations: ['Finalize regression integration checks before next review.'],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      // Second call returns invalid non-JSON for TASK_BREAKDOWN -> triggers deterministic fallback cleanly
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'Not valid JSON subtasks at all' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as typeof fetch
+
+    try {
+      const liveWeekly = await apiJson(`/api/workspace/${projectId}/ai-mentor`, {
+        method: 'POST',
+        headers: studentLead.headers,
+        body: {
+          mode: 'WEEKLY_REVIEW',
+          prompt: 'Check status for lead@college.edu 1RV23CS099',
+        },
+      })
+      assert.equal(liveWeekly.status, 200)
+      assert.equal(liveWeekly.payload.data.provider, 'groq')
+      assert.equal(liveWeekly.payload.data.providerMode, 'LIVE')
+      assert.equal(liveWeekly.payload.data.isFallback, false)
+      assert.ok(liveWeekly.payload.data.summary.includes('Live weekly mentor review'))
+      assert.equal(capturedPromptPayload.includes('lead@college.edu'), false)
+      assert.equal(capturedPromptPayload.includes('1RV23CS099'), false)
+
+      const invalidJsonFallback = await apiJson(`/api/workspace/${projectId}/ai-mentor`, {
+        method: 'POST',
+        headers: studentLead.headers,
+        body: { mode: 'TASK_BREAKDOWN', prompt: 'Audit reporting pipeline' },
+      })
+      assert.equal(invalidJsonFallback.status, 200)
+      assert.equal(invalidJsonFallback.payload.data.provider, 'mock')
+      assert.equal(invalidJsonFallback.payload.data.providerMode, 'DETERMINISTIC_FALLBACK')
+      assert.equal(invalidJsonFallback.payload.data.isFallback, true)
+      assert.ok(invalidJsonFallback.payload.data.suggestedSubtasks.length >= 2)
+    } finally {
+      globalThis.fetch = origFetch
+      ;(config as any).AI_PROVIDER = prevProvider
+      ;(config as any).AI_FALLBACK_PROVIDER = prevFallback
+      ;(config as any).GROQ_API_KEY = prevGroqKey
+      ;(config as any).GEMINI_API_KEY = prevGeminiKey
+      aiQuotaService.clearInMemory()
+    }
+  })
 })

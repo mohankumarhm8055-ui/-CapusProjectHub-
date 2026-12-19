@@ -7,6 +7,8 @@ import { scopeGenerator } from './scope.generator.js'
 import { EvaluationRepository, IProjectConstraints } from './evaluation.model.js'
 import { repositorySearchService } from '../../repository/repository.search.service.js'
 import { contextManager } from '../conversational-engine/context.manager.js'
+import { conversationService } from '../conversation.service.js'
+import { aiService } from '../ai.service.js'
 
 // Validation Schemas
 const initiateEvaluationSchema = z.object({
@@ -77,7 +79,15 @@ export const EvaluationController = {
       const ownerId = req.user!.id
       const parsed = initiateEvaluationSchema.parse(req.body)
 
-      // 0. Enrich from conversation context if linked to an AI Mentor conversation
+      // 0. Enforce ownership/authorization on linked conversationId or projectId before enrichment
+      if (parsed.conversationId) {
+        await conversationService.getConversation(parsed.conversationId, ownerId)
+      }
+      if (parsed.projectId) {
+        await aiService.resolveAuthorizedProjectSnapshot(req.user!, ownerId, parsed.projectId)
+      }
+
+      // Enrich from conversation context if linked to an AI Mentor conversation
       let enrichedInput: any = { ...parsed }
       if (parsed.conversationId) {
         try {

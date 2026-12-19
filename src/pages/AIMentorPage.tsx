@@ -67,6 +67,13 @@ export const AIMentorPage: React.FC = () => {
   const [backendStatus, setBackendStatus] = useState<{
     isConnected: boolean
     providerName?: string
+    providerMode?: 'LIVE' | 'DETERMINISTIC_FALLBACK'
+    activeModel?: string
+    fallbackProvider?: string
+    liveProviderConfigured?: boolean
+    dailyLiveLimitPerUser?: number
+    quotaRemaining?: number
+    quotaLimit?: number
     databasePersistent?: boolean
     databaseMode?: string
   }>({ isConnected: false })
@@ -205,8 +212,22 @@ export const AIMentorPage: React.FC = () => {
         setBackendStatus({
           isConnected: true,
           providerName: status.activeProvider,
+          providerMode: status.providerMode,
+          activeModel: status.activeModel,
+          fallbackProvider: status.fallbackProvider,
+          liveProviderConfigured: status.liveProviderConfigured,
+          dailyLiveLimitPerUser: status.dailyLiveLimitPerUser,
           databasePersistent: status.database?.persistent,
           databaseMode: status.database?.mode,
+        })
+        aiMentorApiService.getQuota().then((q) => {
+          if (isMounted && q) {
+            setBackendStatus((prev) => ({
+              ...prev,
+              quotaRemaining: q.remaining,
+              quotaLimit: q.limit,
+            }))
+          }
         })
         if (status.database && !status.database.persistent) {
           setWorkspaceError(
@@ -690,6 +711,15 @@ export const AIMentorPage: React.FC = () => {
             )
             setIsGenerating(false)
             syncConversationWorkspace(remoteTargetConvId)
+            aiMentorApiService.getQuota().then((q) => {
+              if (q) {
+                setBackendStatus((prev) => ({
+                  ...prev,
+                  quotaRemaining: q.remaining,
+                  quotaLimit: q.limit,
+                }))
+              }
+            })
           },
           onAbort: () => {
             setConversations((prev) =>
@@ -867,28 +897,44 @@ export const AIMentorPage: React.FC = () => {
               {backendStatus.isConnected ? (
                 (() => {
                   const pname = (backendStatus.providerName || '').toLowerCase()
-                  const isSimulated =
-                    !pname ||
-                    pname.includes('mock') ||
-                    pname.includes('simulated') ||
-                    pname.includes('deterministic') ||
-                    pname.includes('fallback')
+                  const isLive =
+                    backendStatus.providerMode === 'LIVE' ||
+                    Boolean(
+                      backendStatus.liveProviderConfigured &&
+                        pname &&
+                        !pname.includes('mock') &&
+                        !pname.includes('fallback')
+                    )
+                  const quotaNote =
+                    typeof backendStatus.quotaRemaining === 'number' &&
+                    typeof backendStatus.quotaLimit === 'number'
+                      ? ` • ${backendStatus.quotaRemaining}/${backendStatus.quotaLimit} live left today`
+                      : ''
                   return (
                     <span
                       title={
-                        isSimulated
-                          ? 'Simulated Mock AI mode (no paid external LLM API configured)'
-                          : `Live external AI provider connected (${backendStatus.providerName})`
+                        isLive
+                          ? `Live external AI provider connected (${backendStatus.providerName}${
+                              backendStatus.activeModel ? ` • ${backendStatus.activeModel}` : ''
+                            })${
+                              backendStatus.fallbackProvider &&
+                              backendStatus.fallbackProvider !== 'none'
+                                ? ` with automatic ${backendStatus.fallbackProvider} fallback`
+                                : ''
+                            }${quotaNote}`
+                          : 'Fallback Mode (Deterministic Mock AI engine — zero external paid API calls)'
                       }
                       className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border shrink-0 ${
-                        isSimulated
-                          ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70'
-                          : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                        isLive
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                          : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70'
                       }`}
                     >
                       <Wifi className="w-2.5 h-2.5" />
                       <span>
-                        {isSimulated ? 'Simulated Mock AI' : `Live (${backendStatus.providerName})`}
+                        {isLive
+                          ? `Live AI (${backendStatus.providerName})${quotaNote}`
+                          : 'Fallback Mode (Mock)'}
                       </span>
                     </span>
                   )

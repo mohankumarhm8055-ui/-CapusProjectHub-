@@ -16,6 +16,7 @@
 }
 
 :root {
+  color-scheme: light;
   --cph-canvas: #F8FAFC;
   --cph-surface: #FFFFFF;
   --cph-surface-subtle: #F1F5F9;
@@ -30,6 +31,7 @@
 }
 
 html.dark {
+  color-scheme: dark;
   --cph-canvas: #09090B;
   --cph-surface: #111114;
   --cph-surface-subtle: #18181B;

@@ -6,6 +6,13 @@ export interface ChatMessage {
   content: string
   timestamp: string
   status?: 'pending' | 'completed' | 'failed' | 'interrupted'
+  providerMetadata?: {
+    provider?: string
+    model?: string
+    providerMode?: 'LIVE' | 'DETERMINISTIC_FALLBACK'
+    isFallback?: boolean
+    fallbackReason?: string
+  }
   suggestedFollowUps?: string[]
   codeSnippet?: {
     language: string

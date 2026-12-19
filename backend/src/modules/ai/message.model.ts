@@ -3,6 +3,7 @@ import { isMongoConnected, assertPersistenceAvailable } from '../../config/db.js
 
 export type MessageRole = 'user' | 'assistant' | 'system'
 export type MessageStatus = 'pending' | 'completed' | 'failed' | 'interrupted'
+export type MessageProviderMode = 'LIVE' | 'DETERMINISTIC_FALLBACK'
 
 export interface IMessage {
   id: string
@@ -14,6 +15,9 @@ export interface IMessage {
   providerMetadata?: {
     provider?: string
     model?: string
+    providerMode?: MessageProviderMode
+    isFallback?: boolean
+    fallbackReason?: string
     tokensUsed?: number
     responseLatencyMs?: number
     retrievalLatencyMs?: number
@@ -39,6 +43,9 @@ const MessageSchema = new Schema<MessageDocument>(
     providerMetadata: {
       provider: { type: String },
       model: { type: String },
+      providerMode: { type: String, enum: ['LIVE', 'DETERMINISTIC_FALLBACK'] },
+      isFallback: { type: Boolean },
+      fallbackReason: { type: String },
       tokensUsed: { type: Number },
       responseLatencyMs: { type: Number },
       retrievalLatencyMs: { type: Number },

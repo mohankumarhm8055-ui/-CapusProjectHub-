@@ -113,6 +113,7 @@ export interface WorkspaceAIMentorReply {
   provider: string
   providerMode: 'LIVE' | 'DETERMINISTIC_FALLBACK'
   isFallback: boolean
+  fallbackReason?: string
   mode: 'QA' | 'TASK_BREAKDOWN' | 'TECH_GUIDANCE' | 'QUALITY_CHECK' | 'WEEKLY_REVIEW'
   summary: string
   groundedFacts: string[]

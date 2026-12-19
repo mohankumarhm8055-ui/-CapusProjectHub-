@@ -716,6 +716,7 @@ export const AdminPortalPage: React.FC = () => {
                     <div className="relative flex-1 min-w-[200px] max-w-sm">
                       <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-2.5" />
                       <input
+                        aria-label="Search users"
                         value={userSearch}
                         onChange={(e) => setUserSearch(e.target.value)}
                         placeholder="Search by name, email, USN/ID..."
@@ -723,6 +724,7 @@ export const AdminPortalPage: React.FC = () => {
                       />
                     </div>
                     <select
+                      aria-label="Filter users by role"
                       value={userRoleFilter}
                       onChange={(e) => setUserRoleFilter(e.target.value as any)}
                       className="rounded-lg border border-slate-200 dark:border-zinc-800 px-3 py-2 text-xs bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 font-medium"
@@ -944,6 +946,7 @@ export const AdminPortalPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
                               <UserCheck className="w-4 h-4 text-[#6658FF]" />
                               <select
+                                aria-label={`Select faculty guide for ${bundle.project.title}`}
                                 value={selectedGuideValue}
                                 onChange={(e) =>
                                   setGuideDraftByProject((prev) => ({
