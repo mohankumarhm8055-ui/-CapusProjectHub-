@@ -101,7 +101,7 @@ export async function connectDatabase(uriOverride?: string): Promise<boolean> {
 
   try {
     mongoose.set('strictQuery', true)
-    const timeoutMs = config.NODE_ENV === 'production' ? 10000 : 3000
+    const timeoutMs = config.NODE_ENV === 'production' ? 10000 : 5000
     await mongoose.connect(uri, {
       serverSelectionTimeoutMS: timeoutMs,
       connectTimeoutMS: timeoutMs,

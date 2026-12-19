@@ -136,6 +136,7 @@ class RepositoryService {
     naturalLanguage?: boolean
     sortBy?: 'latest' | 'mostLiked' | 'mostDiscussed'
     bookmarkedOnly?: boolean
+    signal?: AbortSignal
   }): Promise<{
     projects: RepositoryProject[]
     totalCount: number
@@ -160,10 +161,13 @@ class RepositoryService {
     const endpoint = isAuthed ? `${getBase()}/search` : `${getBase()}/public/search`
     const res = await fetch(`${endpoint}?${params.toString()}`, {
       headers: this.getHeaders(),
+      signal: filters.signal,
     })
     if (!res.ok) {
       if (isAuthed && res.status === 401) {
-        const pubRes = await fetch(`${getBase()}/public/search?${params.toString()}`)
+        const pubRes = await fetch(`${getBase()}/public/search?${params.toString()}`, {
+          signal: filters.signal,
+        })
         if (pubRes.ok) {
           const pubJson = await pubRes.json()
           return {

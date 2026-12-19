@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
-import { motion } from 'framer-motion'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import {
   Search,
   SlidersHorizontal,
@@ -10,6 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
+  RefreshCw,
+  AlertTriangle,
+  X,
 } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
@@ -56,6 +58,8 @@ const NATURAL_LANGUAGE_SUGGESTIONS = [
   'What projects have seniors developed using IoT?',
 ]
 
+type LoadState = 'initial-loading' | 'loaded' | 'refreshing' | 'error'
+
 export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
   onSignInClick,
   onSignUpClick,
@@ -74,14 +78,17 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
   // Real backend repository state
   const [liveProjects, setLiveProjects] = useState<RepositoryProject[]>([])
   const [isBackendConnected, setIsBackendConnected] = useState<boolean>(false)
-  const [repoNotice, setRepoNotice] = useState<string | null>(null)
+  const [hasSettledOnce, setHasSettledOnce] = useState<boolean>(false)
+  const [loadState, setLoadState] = useState<LoadState>('initial-loading')
+  const [repoError, setRepoError] = useState<string | null>(null)
   const [totalCount, setTotalCount] = useState<number>(0)
   const [currentPage, setCurrentPage] = useState<number>(1)
   const [totalPages, setTotalPages] = useState<number>(1)
-  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [retryToken, setRetryToken] = useState<number>(0)
   const [isIdeaModalOpen, setIsIdeaModalOpen] = useState<boolean>(false)
   const [compareProjects, setCompareProjects] = useState<Project[]>([])
   const [compareOpen, setCompareOpen] = useState<boolean>(false)
+  const hasSettledRef = useRef<boolean>(false)
 
   const handleToggleCompare = (project: Project) => {
     setCompareProjects((prev) => {
@@ -121,12 +128,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     }
   }
 
-  // Fetch from real backend repository
+  // Fetch from real backend repository with honest state transitions and cancellation
   useEffect(() => {
-    let isCancelled = false
+    const controller = new AbortController()
+    const debounceMs = hasSettledRef.current && searchQuery.trim().length > 0 ? 220 : 0
+
     const fetchRepoProjects = async () => {
+      setLoadState(hasSettledRef.current ? 'refreshing' : 'initial-loading')
       try {
-        setIsLoading(true)
         const res = await repositoryService.searchProjects({
           query: searchQuery.trim() || undefined,
           department: selectedDepartment !== 'All Departments' ? selectedDepartment : undefined,
@@ -144,31 +153,37 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
           naturalLanguage: true,
           sortBy,
           bookmarkedOnly,
+          signal: controller.signal,
         })
 
-        if (!isCancelled) {
-          setIsBackendConnected(true)
-          setRepoNotice(null)
-          setLiveProjects(res.projects)
-          setTotalCount(res.totalCount)
-          setTotalPages(res.totalPages)
-        }
+        if (controller.signal.aborted) return
+        hasSettledRef.current = true
+        setHasSettledOnce(true)
+        setIsBackendConnected(true)
+        setRepoError(null)
+        setLiveProjects(res.projects)
+        setTotalCount(res.totalCount)
+        setTotalPages(res.totalPages)
+        setLoadState('loaded')
       } catch (err: any) {
-        if (!isCancelled) {
-          setIsBackendConnected(false)
-          setLiveProjects([])
-          setRepoNotice(
-            err?.message || 'Live repository server unreachable. Showing curated offline sample catalog below.'
-          )
-        }
-      } finally {
-        if (!isCancelled) setIsLoading(false)
+        if (controller.signal.aborted || err?.name === 'AbortError') return
+        hasSettledRef.current = true
+        setHasSettledOnce(true)
+        setIsBackendConnected(false)
+        setLiveProjects([])
+        setRepoError(
+          err?.message || 'Live repository service could not be reached.'
+        )
+        setLoadState('error')
       }
     }
 
-    const timer = setTimeout(fetchRepoProjects, 250)
+    const timer = setTimeout(() => {
+      void fetchRepoProjects()
+    }, debounceMs)
+
     return () => {
-      isCancelled = true
+      controller.abort()
       clearTimeout(timer)
     }
   }, [
@@ -181,10 +196,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     bookmarkedOnly,
     sortBy,
     currentPage,
+    retryToken,
   ])
 
-  // Map live repository projects or fallback to DEMO_PROJECTS ONLY when backend is unavailable
+  const isSampleCatalogFallback = hasSettledOnce && !isBackendConnected
+
+  // Map live repository projects or fallback to DEMO_PROJECTS ONLY after backend connection failed
   const displayedProjects: Project[] = useMemo(() => {
+    if (!hasSettledOnce) return []
     let mapped: Project[] = []
     if (isBackendConnected) {
       mapped = liveProjects.map((p) => ({
@@ -289,6 +308,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
       (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
     )
   }, [
+    hasSettledOnce,
     isBackendConnected,
     liveProjects,
     selectedCategory,
@@ -311,78 +331,69 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     setCurrentPage(1)
   }
 
-  const hasActiveFilters =
-    searchQuery ||
-    selectedCategory !== 'All Projects' ||
-    selectedDepartment !== 'All Departments' ||
-    selectedYear !== 'All Years' ||
-    selectedSourceType !== 'All Sources' ||
-    approvedOnly ||
-    bookmarkedOnly
+  const activeAdvancedCount =
+    (selectedDepartment !== 'All Departments' ? 1 : 0) +
+    (selectedYear !== 'All Years' ? 1 : 0) +
+    (selectedSourceType !== 'All Sources' ? 1 : 0) +
+    (approvedOnly ? 1 : 0) +
+    (bookmarkedOnly ? 1 : 0)
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || selectedCategory !== 'All Projects' || activeAdvancedCount > 0
+  )
+
+  const selectControlClass =
+    'w-full h-10 px-3 bg-slate-50/90 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/90 rounded-xl text-xs font-medium text-slate-800 dark:text-zinc-100 focus:outline-none focus:border-[#6658FF] dark:focus:border-[#7C70FF] focus:ring-2 focus:ring-[#6658FF]/20 transition-colors cursor-pointer'
 
   return (
     <div className="min-h-screen bg-[var(--cph-canvas)] text-[var(--cph-text)] antialiased flex flex-col justify-between selection:bg-[#6658FF]/20 selection:text-[#6658FF]">
       <div>
         <Navbar onSignInClick={onSignInClick} onSignUpClick={onSignUpClick} />
 
-        {/* Explore Projects Header Hero */}
-        <div className="relative bg-gradient-to-b from-white via-slate-50 to-[#F8FAFC] dark:from-zinc-950 dark:via-zinc-950 dark:to-[#09090B] border-b border-slate-200/80 dark:border-zinc-800 pt-12 pb-16 sm:py-20 overflow-hidden">
-          <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#6658FF]/5 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute bottom-0 left-1/4 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
+        {/* Compact Academic Repository Header */}
+        <header className="relative border-b border-[var(--cph-border)] bg-white dark:bg-[#0C0C10]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 sm:gap-6">
+              <div className="max-w-2xl space-y-2">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#6658FF]/10 dark:bg-[#7C70FF]/15 text-[#5B4DF5] dark:text-[#A59EFF] border border-[#6658FF]/20 dark:border-[#7C70FF]/25 text-[11px] font-semibold tracking-wide">
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>College Project Repository &amp; Discovery</span>
+                </div>
 
-          <div className="relative max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 text-center">
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1 mb-4 rounded-full bg-[#6658FF]/10 text-[#6658FF] border border-[#6658FF]/20 text-xs font-bold tracking-widest uppercase"
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span>COLLEGE PROJECT REPOSITORY & INTELLIGENCE</span>
-            </motion.div>
+                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-slate-900 dark:text-zinc-50 tracking-tight leading-tight">
+                  Discover Verified College Projects.
+                </h1>
 
-            <motion.h1
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.08 }}
-              className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#0B192C] tracking-tight leading-tight"
-            >
-              Discover Verified College Projects.
-            </motion.h1>
+                <p className="text-sm sm:text-base text-slate-600 dark:text-zinc-400 leading-relaxed">
+                  Browse faculty-approved student capstones and historical project archives with natural-language search and similarity analysis.
+                </p>
+              </div>
 
-            <motion.p
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.16 }}
-              className="mt-4 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed font-medium"
-            >
-              Search authorized historical archives and faculty-approved student capstones with AI-powered similarity analysis.
-            </motion.p>
-
-            {/* AI Idea Scanner Banner Trigger */}
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.22 }}
-              className="mt-6 flex flex-wrap items-center justify-center gap-3"
-            >
-              <button
-                onClick={() => setIsIdeaModalOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-bold shadow-md hover:shadow-indigo-500/25 hover:scale-[1.02] transition-all cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>AI Project Idea Similarity Scanner</span>
-              </button>
-            </motion.div>
+              <div className="flex items-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsIdeaModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 h-10 px-4 sm:px-5 rounded-xl bg-gradient-to-r from-[#6658FF] to-[#5546EA] hover:from-[#5749F5] hover:to-[#4738DE] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/50"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-200 shrink-0" />
+                  <span>AI Project Idea Similarity Scanner</span>
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        </header>
 
-        {/* Discovery & Search Controls */}
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 -mt-8 relative z-20">
-          <div className="cph-card rounded-xl p-5 sm:p-6 space-y-4">
-            {/* Top Search Bar & Sort Selector */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+        {/* Main Content Wrapper */}
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8 space-y-6">
+          {/* Unified Search, Category & Filter Toolbar */}
+          <section
+            aria-label="Project search and filters"
+            className="cph-card rounded-2xl p-4 sm:p-5 space-y-4"
+          >
+            {/* Row 1: Cohesive Search Input + Sort + Filters */}
+            <div className="flex flex-col md:flex-row md:items-center gap-3">
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-zinc-500 pointer-events-none" />
                 <input
                   type="text"
                   aria-label="Search published projects"
@@ -391,86 +402,117 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
                     setSearchQuery(e.target.value)
                     setCurrentPage(1)
                   }}
-                  placeholder="Ask in natural language (e.g. 'Projects using React and MongoDB' or 'attendance system')..."
-                  className="w-full pl-11 pr-12 py-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#6658FF]/40 focus:border-[#6658FF] placeholder:text-slate-400 shadow-xs"
+                  placeholder="Search by topic, stack, or natural language (e.g. 'Projects using React and MongoDB')..."
+                  className="w-full h-10 pl-10 pr-16 text-xs sm:text-sm bg-slate-50/90 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/90 rounded-xl text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:bg-white dark:focus:bg-zinc-950 focus:border-[#6658FF] dark:focus:border-[#7C70FF] focus:ring-2 focus:ring-[#6658FF]/20 transition-colors"
                 />
                 {searchQuery && (
                   <button
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-700 cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('')
+                      setCurrentPage(1)
+                    }}
+                    aria-label="Clear search query"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-100 hover:bg-slate-200/70 dark:hover:bg-zinc-800 cursor-pointer"
                   >
-                    Clear
+                    <X className="w-3 h-3" />
+                    <span>Clear</span>
                   </button>
                 )}
               </div>
 
-              {/* Action Buttons: Sort & Advanced Filters Toggle */}
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-[#6658FF]" />
-                  <span className="hidden sm:inline text-slate-400">Sort:</span>
+              {/* Sort & Filter Controls */}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="inline-flex items-center gap-2 h-10 px-3 rounded-xl bg-slate-50/90 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/90 text-xs">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[#6658FF] dark:text-[#9D94FF] shrink-0" />
+                  <span className="hidden sm:inline font-medium text-slate-500 dark:text-zinc-400">
+                    Sort:
+                  </span>
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as any)}
                     aria-label="Sort projects"
-                    className="bg-transparent focus:outline-none cursor-pointer font-bold text-[#0B192C]"
+                    className="bg-transparent focus:outline-none cursor-pointer font-semibold text-slate-800 dark:text-zinc-100 pr-1"
                   >
-                    <option value="latest">Latest</option>
-                    <option value="mostLiked">Most Liked</option>
-                    <option value="mostDiscussed">Most Discussed</option>
+                    <option value="latest" className="bg-white dark:bg-zinc-900">Latest</option>
+                    <option value="mostLiked" className="bg-white dark:bg-zinc-900">Most Liked</option>
+                    <option value="mostDiscussed" className="bg-white dark:bg-zinc-900">Most Discussed</option>
                   </select>
                 </div>
 
                 <button
-                  onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-                  className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer border ${
-                    showAdvancedFilters || hasActiveFilters
-                      ? 'bg-[#6658FF]/10 text-[#6658FF] border-[#6658FF]/30'
-                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  type="button"
+                  onClick={() => setShowAdvancedFilters((prev) => !prev)}
+                  aria-expanded={showAdvancedFilters}
+                  className={`inline-flex items-center gap-2 h-10 px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
+                    showAdvancedFilters || activeAdvancedCount > 0
+                      ? 'bg-[#6658FF]/10 dark:bg-[#7C70FF]/15 text-[#5B4DF5] dark:text-[#A59EFF] border-[#6658FF]/35 dark:border-[#7C70FF]/40'
+                      : 'bg-slate-50/90 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-zinc-700/90'
                   }`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>Filters</span>
-                  {hasActiveFilters && <span className="w-2 h-2 rounded-full bg-[#6658FF]" />}
+                  {activeAdvancedCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#6658FF] dark:bg-[#7C70FF] text-white text-[10px] font-bold leading-none cph-tabular">
+                      {activeAdvancedCount}
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
 
-            {/* Natural Language Search Chips */}
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-indigo-500" />
-                Try:
+            {/* Row 2: Unclipped Natural Language Suggestion Chips */}
+            <div className="flex items-start sm:items-center gap-2 pt-0.5">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0 inline-flex items-center gap-1 pt-1 sm:pt-0">
+                <Sparkles className="w-3 h-3 text-[#6658FF] dark:text-[#9D94FF]" />
+                <span>Try:</span>
               </span>
-              {NATURAL_LANGUAGE_SUGGESTIONS.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  onClick={() => {
-                    setSearchQuery(suggestion)
-                    setCurrentPage(1)
-                  }}
-                  className="px-2.5 py-1 rounded-full text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 border border-slate-200/80 transition-colors shrink-0 cursor-pointer"
-                >
-                  {suggestion}
-                </button>
-              ))}
+              <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible pb-1 sm:pb-0 cph-thin-scroll min-w-0 flex-1">
+                {NATURAL_LANGUAGE_SUGGESTIONS.map((suggestion) => {
+                  const isActiveSuggestion = searchQuery.trim() === suggestion
+                  return (
+                    <button
+                      type="button"
+                      key={suggestion}
+                      onClick={() => {
+                        setSearchQuery(suggestion)
+                        setCurrentPage(1)
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        isActiveSuggestion
+                          ? 'bg-[#6658FF]/12 dark:bg-[#7C70FF]/20 text-[#5B4DF5] dark:text-[#A59EFF] border-[#6658FF]/40 dark:border-[#7C70FF]/45'
+                          : 'bg-slate-100/80 dark:bg-zinc-800/75 hover:bg-slate-200/70 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-200/90 dark:border-zinc-700/80 hover:border-[#6658FF]/40'
+                      }`}
+                    >
+                      {suggestion}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            {/* Row 3: Responsive Category Navigation */}
+            <div
+              role="tablist"
+              aria-label="Project categories"
+              className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible sm:flex-wrap pt-3 pb-1 sm:pb-0 border-t border-slate-100 dark:border-zinc-800/85 cph-thin-scroll"
+            >
               {CATEGORIES.map((cat) => {
                 const isSelected = selectedCategory === cat
                 return (
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
                     key={cat}
                     onClick={() => {
                       setSelectedCategory(cat)
                       setCurrentPage(1)
                     }}
-                    className={`text-xs px-3.5 py-1.5 rounded-full font-medium transition-all duration-200 cursor-pointer border ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                       isSelected
-                        ? 'bg-[#6658FF] text-white border-[#6658FF] shadow-xs'
-                        : 'bg-white text-slate-600 border-slate-200 hover:border-[#6658FF]/40 hover:bg-slate-50'
+                        ? 'bg-[#6658FF] dark:bg-[#7C70FF] text-white border-[#6658FF] dark:border-[#7C70FF] shadow-xs'
+                        : 'bg-white dark:bg-zinc-900/90 text-slate-600 dark:text-zinc-300 border-slate-200 dark:border-zinc-700/90 hover:border-[#6658FF]/45 dark:hover:border-[#7C70FF]/50 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {cat}
@@ -479,73 +521,81 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
               })}
             </div>
 
-            {/* Advanced Filters Expandable Drawer */}
+            {/* Advanced Filters Panel */}
             {showAdvancedFilters && (
-              <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                {/* Department Filter */}
+              <div className="pt-4 border-t border-slate-100 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  <label
+                    htmlFor="explore-filter-dept"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1.5"
+                  >
                     Department
                   </label>
                   <select
+                    id="explore-filter-dept"
                     value={selectedDepartment}
                     onChange={(e) => {
                       setSelectedDepartment(e.target.value)
                       setCurrentPage(1)
                     }}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#6658FF]"
+                    className={selectControlClass}
                   >
                     {DEPARTMENTS.map((dept) => (
-                      <option key={dept} value={dept}>
+                      <option key={dept} value={dept} className="bg-white dark:bg-zinc-900">
                         {dept}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                {/* Academic Year Filter */}
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  <label
+                    htmlFor="explore-filter-year"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1.5"
+                  >
                     Academic Year
                   </label>
                   <select
+                    id="explore-filter-year"
                     value={selectedYear}
                     onChange={(e) => {
                       setSelectedYear(e.target.value)
                       setCurrentPage(1)
                     }}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#6658FF]"
+                    className={selectControlClass}
                   >
                     {ACADEMIC_YEARS.map((yr) => (
-                      <option key={yr} value={yr}>
+                      <option key={yr} value={yr} className="bg-white dark:bg-zinc-900">
                         {yr}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                {/* Source Type Filter */}
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  <label
+                    htmlFor="explore-filter-source"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1.5"
+                  >
                     Repository Source
                   </label>
                   <select
+                    id="explore-filter-source"
                     value={selectedSourceType}
                     onChange={(e) => {
                       setSelectedSourceType(e.target.value)
                       setCurrentPage(1)
                     }}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#6658FF]"
+                    className={selectControlClass}
                   >
-                    <option value="All Sources">All Sources</option>
-                    <option value="Historical Archives">Historical Archives (Admin)</option>
-                    <option value="Student Capstones">Student Capstones (Faculty Approved)</option>
+                    <option value="All Sources" className="bg-white dark:bg-zinc-900">All Sources</option>
+                    <option value="Historical Archives" className="bg-white dark:bg-zinc-900">Historical Archives (Admin)</option>
+                    <option value="Student Capstones" className="bg-white dark:bg-zinc-900">Student Capstones (Faculty Approved)</option>
                   </select>
                 </div>
 
-                {/* Verification & Bookmarked Toggles */}
                 <div className="flex flex-col gap-2 justify-end">
-                  <label className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-100 transition-colors">
+                  <label className="flex items-center gap-2.5 h-10 px-3 bg-slate-50/90 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/90 rounded-xl cursor-pointer hover:bg-slate-100 dark:hover:bg-zinc-800/80 transition-colors">
                     <input
                       type="checkbox"
                       checked={approvedOnly}
@@ -555,14 +605,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
                       }}
                       className="rounded text-[#6658FF] focus:ring-[#6658FF] w-4 h-4 cursor-pointer"
                     />
-                    <span className="font-semibold text-slate-700 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      Faculty Approved Only
+                    <span className="font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>Faculty Approved Only</span>
                     </span>
                   </label>
 
                   {authService.getCurrentUser() && (
-                    <label className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-100 transition-colors">
+                    <label className="flex items-center gap-2.5 h-10 px-3 bg-slate-50/90 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700/90 rounded-xl cursor-pointer hover:bg-slate-100 dark:hover:bg-zinc-800/80 transition-colors">
                       <input
                         type="checkbox"
                         checked={bookmarkedOnly}
@@ -572,7 +622,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
                         }}
                         className="rounded text-[#6658FF] focus:ring-[#6658FF] w-4 h-4 cursor-pointer"
                       />
-                      <span className="font-semibold text-slate-700">
+                      <span className="font-semibold text-slate-700 dark:text-zinc-200">
                         Bookmarked by Me
                       </span>
                     </label>
@@ -581,56 +631,107 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
               </div>
             )}
 
-            {/* Results Count & Reset row */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
-              <span className="flex items-center gap-1.5 font-mono">
-                <span className={`w-2 h-2 rounded-full ${isBackendConnected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                Showing <strong>{displayedProjects.length}</strong> of{' '}
-                {isBackendConnected ? totalCount : displayedProjects.length}{' '}
-                {isBackendConnected ? 'Live Repository Records' : 'Sample Catalog Records'}
-                {isLoading && <span className="text-indigo-600 font-sans ml-2 animate-pulse">Updating...</span>}
-              </span>
+            {/* Honest Status Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-zinc-400 pt-2 border-t border-slate-100 dark:border-zinc-800/85">
+              <div className="flex flex-wrap items-center gap-2">
+                {loadState === 'initial-loading' ? (
+                  <span className="inline-flex items-center gap-2 text-slate-600 dark:text-zinc-300 font-medium">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#6658FF] dark:text-[#9D94FF]" />
+                    <span>Loading verified repository records...</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isBackendConnected
+                          ? 'bg-emerald-500'
+                          : 'bg-amber-500'
+                      }`}
+                    />
+                    <span className="font-medium text-slate-700 dark:text-zinc-300 cph-tabular">
+                      Showing <strong>{displayedProjects.length}</strong> of{' '}
+                      {isBackendConnected ? totalCount : displayedProjects.length}{' '}
+                      {isBackendConnected
+                        ? 'Published Repository Projects'
+                        : 'Sample Preview Projects (Offline Fallback)'}
+                    </span>
+                    {loadState === 'refreshing' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-[#5B4DF5] dark:text-[#A59EFF] border border-indigo-200/80 dark:border-indigo-800/70 text-[11px] font-medium">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        <span>Refreshing</span>
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
 
-              {hasActiveFilters && (
-                <button
-                  onClick={handleResetFilters}
-                  className="flex items-center gap-1 text-[#6658FF] hover:underline font-semibold cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset All Filters</span>
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B4DF5] dark:text-[#A59EFF] hover:underline cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset Filters</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            {repoNotice && (
-              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center justify-between gap-2">
-                <span>{repoNotice}</span>
+            {repoError && isSampleCatalogFallback && (
+              <div
+                role="status"
+                className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    Live repository unavailable ({repoError}). Showing curated offline sample catalog for preview only—not live student submissions.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRetryToken((t) => t + 1)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-semibold hover:bg-amber-100/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Retry Sync</span>
+                </button>
               </div>
             )}
-          </div>
-        </div>
+          </section>
 
-        {/* Project Gallery Grid */}
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 py-12 sm:py-16">
-          {isLoading && displayedProjects.length === 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="h-80 rounded-3xl bg-white border border-slate-200 p-6 animate-pulse space-y-4">
-                  <div className="h-36 bg-slate-100 rounded-2xl" />
-                  <div className="h-4 bg-slate-100 rounded w-3/4" />
-                  <div className="h-3 bg-slate-100 rounded w-full" />
-                  <div className="h-3 bg-slate-100 rounded w-2/3" />
+          {/* Project Gallery Grid */}
+          {loadState === 'initial-loading' ? (
+            <div
+              aria-label="Loading repository projects"
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6"
+            >
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div
+                  key={i}
+                  className="cph-card rounded-2xl overflow-hidden animate-pulse"
+                >
+                  <div className="h-40 sm:h-44 bg-slate-200/70 dark:bg-zinc-800/80" />
+                  <div className="p-5 space-y-3">
+                    <div className="h-4 bg-slate-200/80 dark:bg-zinc-800 rounded w-1/3" />
+                    <div className="h-5 bg-slate-200/80 dark:bg-zinc-800 rounded w-4/5" />
+                    <div className="h-3.5 bg-slate-100 dark:bg-zinc-800/70 rounded w-full" />
+                    <div className="h-3.5 bg-slate-100 dark:bg-zinc-800/70 rounded w-2/3" />
+                  </div>
                 </div>
               ))}
             </div>
           ) : displayedProjects.length > 0 ? (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
                 {displayedProjects.map((project, idx) => (
                   <ExploreProjectCard
                     key={project.id}
                     project={project}
                     index={idx}
+                    isSampleCatalog={isSampleCatalogFallback}
                     isSelectedForCompare={compareProjects.some((c) => c.id === project.id)}
                     onToggleCompare={handleToggleCompare}
                     onToggleBookmark={isBackendConnected ? (p) => void handleCardBookmark(p) : undefined}
@@ -640,21 +741,25 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
 
               {/* Pagination Controls */}
               {totalPages > 1 && (
-                <div className="mt-12 flex items-center justify-center gap-3">
+                <div className="pt-4 flex items-center justify-center gap-3">
                   <button
+                    type="button"
+                    aria-label="Previous page"
                     disabled={currentPage <= 1}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    className="p-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <span className="text-xs font-mono font-semibold text-slate-600">
+                  <span className="text-xs font-mono font-semibold text-slate-600 dark:text-zinc-300 cph-tabular">
                     Page {currentPage} of {totalPages}
                   </span>
                   <button
+                    type="button"
+                    aria-label="Next page"
                     disabled={currentPage >= totalPages}
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    className="p-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -662,25 +767,33 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
               )}
             </>
           ) : (
-            <div className="text-center py-20 px-4 bg-white rounded-3xl border border-slate-200/80 shadow-xs max-w-xl mx-auto">
-              <div className="w-14 h-14 rounded-2xl bg-[#6658FF]/10 text-[#6658FF] flex items-center justify-center mx-auto mb-4">
-                <Compass className="w-7 h-7" />
+            <div className="text-center py-16 px-6 cph-card rounded-2xl max-w-xl mx-auto">
+              <div className="w-12 h-12 rounded-xl bg-[#6658FF]/10 dark:bg-[#7C70FF]/15 text-[#6658FF] dark:text-[#A59EFF] flex items-center justify-center mx-auto mb-4">
+                <Compass className="w-6 h-6" />
               </div>
-              <h3 className="text-xl font-bold text-[#0B192C]">No projects matched your criteria</h3>
-              <p className="mt-2 text-xs sm:text-sm text-slate-500 leading-relaxed">
-                Try loosening your search terms or testing your idea in the AI Idea Similarity Scanner.
+              <h3 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-zinc-50">
+                No projects matched your criteria
+              </h3>
+              <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
+                {hasActiveFilters
+                  ? 'Try loosening your search keywords or testing your concept in the AI Idea Similarity Scanner.'
+                  : 'No published repository projects are currently available. Check back once faculty publish completed student capstones.'}
               </p>
-              <div className="mt-5 flex items-center justify-center gap-3">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-[#6658FF] to-[#5546EA] hover:from-[#5749F5] hover:to-[#4738DE] transition-all cursor-pointer shadow-xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset All Filters</span>
+                  </button>
+                )}
                 <button
-                  onClick={handleResetFilters}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#2563EB] to-[#6658FF] transition-all cursor-pointer shadow-xs"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset All Filters</span>
-                </button>
-                <button
+                  type="button"
                   onClick={() => setIsIdeaModalOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-[#5B4DF5] dark:text-[#A59EFF] bg-[#6658FF]/10 dark:bg-[#7C70FF]/15 border border-[#6658FF]/25 dark:border-[#7C70FF]/30 hover:bg-[#6658FF]/15 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Scan Idea Similarity</span>
@@ -688,27 +801,27 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
               </div>
             </div>
           )}
-        </div>
+        </main>
       </div>
 
       {/* Floating Project Comparison Bar */}
       {compareProjects.length > 0 && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-3 rounded-2xl bg-[#0B192C] text-white shadow-2xl border border-slate-700 flex flex-wrap items-center gap-3">
-          <span className="text-xs font-bold">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-3 rounded-2xl bg-slate-900 dark:bg-zinc-900 text-white shadow-2xl border border-slate-700 dark:border-zinc-700 flex flex-wrap items-center gap-3 max-w-[calc(100vw-2rem)]">
+          <span className="text-xs font-semibold cph-tabular">
             Selected to compare: {compareProjects.length}/3
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setCompareOpen(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-[#6658FF] hover:bg-[#5346E8] text-xs font-bold cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl bg-[#6658FF] hover:bg-[#5346E8] text-xs font-semibold cursor-pointer"
             >
               Compare Side by Side
             </button>
             <button
               type="button"
               onClick={() => setCompareProjects([])}
-              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer"
             >
               Clear
             </button>

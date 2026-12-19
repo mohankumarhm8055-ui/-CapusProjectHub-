@@ -1,6 +1,7 @@
 import type { IProjectProgressReport, IProjectTask } from '../workspace/workspace.types.js'
 import type { IProject } from '../repository/project.model.js'
 import type { IProjectSchedule } from '../schedules/schedule.types.js'
+import { sanitizeForExternalAI } from './aiQuota.service.js'
 
 export interface AuthorizedProjectSnapshot {
   projectId: string
@@ -9,6 +10,9 @@ export interface AuthorizedProjectSnapshot {
   department: string
   academicYear: string
   academicStatus: string
+  problemSummary?: string
+  objectives: string[]
+  moduleNames: string[]
   techStack: string[]
   facultyGuideName: string
   hasSchedule: boolean
@@ -17,6 +21,8 @@ export interface AuthorizedProjectSnapshot {
   hasLiveUrl: boolean
   progress: IProjectProgressReport
   blockedTaskTitles: string[]
+  blockedTasksDetail: string[]
+  overdueTasksDetail: string[]
   activeTaskTitles: string[]
   pendingMilestoneTitles: string[]
   teamMemberCount: number
@@ -32,20 +38,64 @@ export function buildAuthorizedProjectSnapshot(bundle: {
 }): AuthorizedProjectSnapshot {
   const { project, proposal, team, schedule, tasks, progress } = bundle
 
-  const blockedTaskTitles = tasks
-    .filter((t) => t.status === 'BLOCKED')
+  const blockedTasks = tasks.filter((t) => t.status === 'BLOCKED').slice(0, 5)
+  const blockedTaskTitles = blockedTasks.map((t) => sanitizeForExternalAI(t.title))
+  const blockedTasksDetail = blockedTasks.map((t) => {
+    const title = sanitizeForExternalAI(t.title)
+    const reason = t.blockedReason
+      ? sanitizeForExternalAI(t.blockedReason).slice(0, 120)
+      : ''
+    return reason ? `${title} (Blocker: ${reason})` : title
+  })
+
+  const nowIso = new Date().toISOString().slice(0, 10)
+  const overdueTasksDetail = tasks
+    .filter(
+      (t) =>
+        t.status !== 'COMPLETED' &&
+        typeof t.dueDate === 'string' &&
+        t.dueDate.trim().length > 0 &&
+        t.dueDate.slice(0, 10) < nowIso
+    )
     .slice(0, 5)
-    .map((t) => t.title)
+    .map(
+      (t) =>
+        `${sanitizeForExternalAI(t.title)} (${t.priority}, due ${t.dueDate!.slice(0, 10)})`
+    )
 
   const activeTaskTitles = tasks
     .filter((t) => t.status === 'IN_PROGRESS' || t.status === 'TODO' || t.status === 'IN_REVIEW')
     .slice(0, 6)
-    .map((t) => `${t.title} (${t.status})`)
+    .map((t) => `${sanitizeForExternalAI(t.title)} (${t.status})`)
 
   const pendingMilestoneTitles = (schedule?.activities || [])
     .filter((a) => a.facultyReviewStatus !== 'APPROVED' && a.activityStatus !== 'COMPLETED')
     .slice(0, 5)
-    .map((a) => `${a.title}${a.deadline ? ` — due ${a.deadline}` : ''}`)
+    .map(
+      (a) =>
+        `${sanitizeForExternalAI(a.title)}${a.deadline ? ` — due ${a.deadline}` : ''}`
+    )
+
+  const problemRaw = (project.problemStatement || project.abstract || '').trim()
+  const problemSummary = problemRaw
+    ? sanitizeForExternalAI(problemRaw).slice(0, 260)
+    : undefined
+
+  const objectives = Array.isArray(project.objectives)
+    ? project.objectives
+        .map((obj) => sanitizeForExternalAI(String(obj || '')).trim().slice(0, 140))
+        .filter(Boolean)
+        .slice(0, 4)
+    : []
+
+  const moduleNames = Array.isArray(project.modules)
+    ? project.modules
+        .map((m) =>
+          m?.name ? sanitizeForExternalAI(String(m.name)).trim().slice(0, 80) : ''
+        )
+        .filter(Boolean)
+        .slice(0, 6)
+    : []
 
   const acceptedTeamCount = team
     ? team.members.filter((m) => m.invitationStatus === 'ACCEPTED').length
@@ -55,18 +105,22 @@ export function buildAuthorizedProjectSnapshot(bundle: {
     ? project.technologyStack
         .map((t) => (typeof t === 'string' ? t : t?.name))
         .filter((name): name is string => Boolean(name && name.trim()))
+        .map((name) => sanitizeForExternalAI(name))
         .slice(0, 12)
     : []
 
   return {
     projectId: project.id,
-    title: project.title,
+    title: sanitizeForExternalAI(project.title),
     projectType: project.projectType || 'MINI_PROJECT',
     department: project.department || 'Not specified',
     academicYear: project.academicYear || 'Not specified',
     academicStatus: progress.academicStatus,
+    problemSummary,
+    objectives,
+    moduleNames,
     techStack,
-    facultyGuideName: project.facultyGuide?.name || 'Unassigned',
+    facultyGuideName: sanitizeForExternalAI(project.facultyGuide?.name || 'Unassigned'),
     hasSchedule: Boolean(schedule),
     hasProposal: Boolean(proposal),
     hasGithubUrl: Boolean(project.githubUrl && project.githubUrl.trim()),
@@ -76,6 +130,8 @@ export function buildAuthorizedProjectSnapshot(bundle: {
     ),
     progress,
     blockedTaskTitles,
+    blockedTasksDetail,
+    overdueTasksDetail,
     activeTaskTitles,
     pendingMilestoneTitles,
     teamMemberCount: acceptedTeamCount,
@@ -93,6 +149,13 @@ export function formatProjectContextForPrompt(snapshot: AuthorizedProjectSnapsho
     `- Assigned Faculty Guide: ${snapshot.facultyGuideName}`,
     `- Team Size (Accepted): ${snapshot.teamMemberCount}`,
     `- Tech Stack: ${snapshot.techStack.length > 0 ? snapshot.techStack.join(', ') : 'Not yet recorded'}`,
+    ...(snapshot.problemSummary ? [`- Problem Focus: ${snapshot.problemSummary}`] : []),
+    ...(snapshot.objectives.length > 0
+      ? [`- Stated Objectives: ${snapshot.objectives.join('; ')}`]
+      : []),
+    ...(snapshot.moduleNames.length > 0
+      ? [`- Planned Modules: ${snapshot.moduleNames.join(', ')}`]
+      : []),
     `- Overall Progress: ${p.overallProgressPercent}% | Tasks: ${p.completedTasks}/${p.totalTasks} completed (${p.taskCompletionPercent}%), ${p.inProgressTasks} in progress, ${p.inReviewTasks} in review, ${p.blockedTasks} blocked, ${p.overdueTasks} overdue`,
     `- Milestones: ${p.completedMilestones}/${p.totalMilestones} completed (${p.milestoneCompletionPercent}%)${snapshot.hasSchedule ? '' : ' (Official schedule not yet initialized)'}`,
     `- Health Status: ${p.health}${p.healthReasons.length > 0 ? ` — ${p.healthReasons.join('; ')}` : ''}`,
@@ -100,8 +163,11 @@ export function formatProjectContextForPrompt(snapshot: AuthorizedProjectSnapsho
     `- Recommended System Action: ${p.recommendedNextAction}`,
   ]
 
-  if (snapshot.blockedTaskTitles.length > 0) {
-    lines.push(`- Blocked Tasks: ${snapshot.blockedTaskTitles.join('; ')}`)
+  if (snapshot.blockedTasksDetail.length > 0) {
+    lines.push(`- Blocked Tasks: ${snapshot.blockedTasksDetail.join('; ')}`)
+  }
+  if (snapshot.overdueTasksDetail.length > 0) {
+    lines.push(`- Overdue Tasks: ${snapshot.overdueTasksDetail.join('; ')}`)
   }
   if (snapshot.activeTaskTitles.length > 0) {
     lines.push(`- Active/Open Tasks: ${snapshot.activeTaskTitles.join('; ')}`)
@@ -110,7 +176,7 @@ export function formatProjectContextForPrompt(snapshot: AuthorizedProjectSnapsho
     lines.push(`- Pending Milestones: ${snapshot.pendingMilestoneTitles.join('; ')}`)
   }
 
-  return `\n\n${lines.join('\n')}`
+  return sanitizeForExternalAI(`\n\n${lines.join('\n')}`)
 }
 
 function formatTechStack(techStack: string[]): string {
@@ -123,20 +189,31 @@ export function buildProjectAwareMockMentorResponse(
 ): string | null {
   const p = userPrompt.toLowerCase().trim()
 
+  const isProposingNewIdea =
+    /\b(i want to (develop|build|create|design|make)|i am developing|propose|proposed|new project idea|automatic project progress prediction)\b/.test(
+      p
+    )
+
+  if (isProposingNewIdea) {
+    return null
+  }
+
   const asksProgress =
-    /\b(review my development progress|development progress|project progress|project status|track my progress|milestone progress|how is my project progressing)\b/.test(
+    /\b(review (?:my|our) development progress|review (?:my|our) progress|track (?:my|our) progress|milestone progress|how is (?:my|our) project progressing|(?:review|check) (?:my|our) (?:current )?project (?:progress|status))\b/.test(
       p
-    )
+    ) ||
+    (Boolean(snapshot) && /\b(project progress|project status|development progress)\b/.test(p))
   const asksRisks =
-    /\b(identify project risks|project risks|identify risks|blockers in my project|risk analysis|what risks|current blockers)\b/.test(
+    /\b(identify project risks|identify (?:my|our) risks|blockers in (?:my|our) project|current blockers)\b/.test(
       p
-    )
+    ) ||
+    (Boolean(snapshot) && /\b(project risks|identify risks|risk analysis|what risks)\b/.test(p))
   const asksNextSteps =
-    /\b(recommend the next development steps|next development steps|what should i build next|what should we do next|next coding step|next milestone step)\b/.test(
+    /\b(recommend the next development steps|next development steps|what should (?:i|we) build next|what should (?:i|we) do next|next coding step|next milestone step)\b/.test(
       p
     )
   const asksDebug =
-    /\b(help me debug|debug an issue|debug this|stack trace|troubleshoot|debugging checklist|fix this error)\b/.test(
+    /\b(help me debug|debug an issue|debug this|stack trace|debugging checklist|fix this error)\b/.test(
       p
     )
   const asksPlan =

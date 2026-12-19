@@ -615,13 +615,44 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
         <div className="flex-1 min-w-0 bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl p-4 sm:p-5">
           {/* Header Bar */}
           <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-100 dark:border-zinc-800/80 gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
               <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">
                 AI Mentor
               </span>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800">
                 Academic Guide
               </span>
+              {message.providerMetadata?.providerMode === 'LIVE' && (
+                <span
+                  title={
+                    message.providerMetadata.isFallback
+                      ? `Live secondary failover: ${message.providerMetadata.fallbackReason || 'primary unavailable'}`
+                      : `Generated live by ${message.providerMetadata.provider || 'LLM'}${
+                          message.providerMetadata.model ? ` (${message.providerMetadata.model})` : ''
+                        }`
+                  }
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-medium border ${
+                    message.providerMetadata.isFallback
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  }`}
+                >
+                  {message.providerMetadata.isFallback
+                    ? `Live Failover · ${message.providerMetadata.provider || 'LLM'}`
+                    : `Live AI · ${message.providerMetadata.provider || 'LLM'}`}
+                </span>
+              )}
+              {message.providerMetadata?.providerMode === 'DETERMINISTIC_FALLBACK' && (
+                <span
+                  title={
+                    message.providerMetadata.fallbackReason ||
+                    'Deterministic local fallback engine (mock mode)'
+                  }
+                  className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700"
+                >
+                  {message.providerMetadata.fallbackReason ? 'Fallback Mode · Failover' : 'Fallback Mode'}
+                </span>
+              )}
               {message.status === 'interrupted' && (
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
                   Stopped early

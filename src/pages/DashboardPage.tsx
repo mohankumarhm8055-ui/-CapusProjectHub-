@@ -453,7 +453,7 @@ const DashboardPage: React.FC = () => {
                             </Link>
                             <Link
                               to="/explore-projects"
-                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors"
                             >
                               <Compass className="w-3.5 h-3.5" />
                               <span>Browse Past Projects</span>

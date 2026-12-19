@@ -1785,13 +1785,25 @@ const ProjectWorkspacePage: React.FC = () => {
                     AI-Generated ({aiReply.mode.replace(/_/g, ' ')}) • {aiReply.provider}
                   </span>
                   <span
+                    title={
+                      aiReply.fallbackReason ||
+                      (aiReply.providerMode === 'LIVE'
+                        ? `Live external response from ${aiReply.provider}`
+                        : 'Deterministic local fallback engine')
+                    }
                     className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
-                      aiReply.providerMode === 'LIVE'
+                      aiReply.providerMode === 'LIVE' && !aiReply.isFallback
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-amber-50 text-amber-800 border-amber-200'
                     }`}
                   >
-                    {aiReply.providerMode === 'LIVE' ? 'Live AI Provider' : 'Simulated Mock AI'}
+                    {aiReply.providerMode === 'LIVE'
+                      ? aiReply.isFallback
+                        ? `Live Failover • ${aiReply.provider}`
+                        : `Live AI • ${aiReply.provider}`
+                      : aiReply.fallbackReason
+                      ? 'Fallback Mode (Upstream Unavailable)'
+                      : 'Fallback Mode (Deterministic Mock)'}
                   </span>
                 </div>
                 <p className="text-sm font-medium text-slate-900">{aiReply.summary}</p>

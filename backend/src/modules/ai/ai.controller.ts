@@ -321,38 +321,57 @@ export const AIController = {
       res.flushHeaders?.()
 
       const abortController = new AbortController()
+      const safeWriteEvent = (payload: Record<string, unknown>) => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`)
+        }
+      }
+      const safeEndStream = () => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.end()
+        }
+      }
+      const onClientClose = () => {
+        if (!res.writableEnded) {
+          abortController.abort()
+        }
+      }
 
-      req.on('close', () => {
-        abortController.abort()
-      })
+      res.on('close', onClientClose)
 
-      // Send initial acknowledgement
-      res.write(`data: ${JSON.stringify({ type: 'start' })}\n\n`)
+      try {
+        // Send initial acknowledgement
+        safeWriteEvent({ type: 'start' })
 
-      await aiService.streamMentorResponse(
-        conversationId,
-        ownerId,
-        parsed.content,
-        {
-          onToken: (token) => {
-            res.write(`data: ${JSON.stringify({ type: 'token', token })}\n\n`)
+        await aiService.streamMentorResponse(
+          conversationId,
+          ownerId,
+          parsed.content,
+          {
+            onToken: (token) => {
+              safeWriteEvent({ type: 'token', token })
+            },
+            onDone: (assistantMessage) => {
+              safeWriteEvent({ type: 'done', message: assistantMessage })
+              safeEndStream()
+            },
+            onError: (err) => {
+              safeWriteEvent({ type: 'error', error: err.message })
+              safeEndStream()
+            },
           },
-          onDone: (assistantMessage) => {
-            res.write(`data: ${JSON.stringify({ type: 'done', message: assistantMessage })}\n\n`)
-            res.end()
-          },
-          onError: (err) => {
-            res.write(`data: ${JSON.stringify({ type: 'error', error: err.message })}\n\n`)
-            res.end()
-          },
-        },
-        abortController.signal,
-        { actor, projectId: parsed.projectId, projectSnapshot: authorizedProjectSnapshot }
-      )
+          abortController.signal,
+          { actor, projectId: parsed.projectId, projectSnapshot: authorizedProjectSnapshot }
+        )
+      } finally {
+        res.off('close', onClientClose)
+      }
     } catch (err) {
       if (res.headersSent) {
-        res.write(`data: ${JSON.stringify({ type: 'error', error: (err as any).message })}\n\n`)
-        res.end()
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(`data: ${JSON.stringify({ type: 'error', error: (err as any).message })}\n\n`)
+          res.end()
+        }
       } else {
         next(err)
       }
@@ -365,11 +384,19 @@ export const AIController = {
    */
   async getStatus(_req: Request, res: Response): Promise<void> {
     const { getDatabaseStatus } = await import('../../config/db.js')
+    const runtime = aiService.getRuntimeStatus()
     res.json({
       success: true,
       data: {
         identity: 'AI Project Mentor — Your Honest Academic Project Guide',
-        activeProvider: aiService.getProviderName(),
+        activeProvider: runtime.activeProvider,
+        configuredProvider: runtime.configuredProvider,
+        fallbackProvider: runtime.fallbackProvider,
+        autoFallbackEnabled: runtime.autoFallbackEnabled,
+        activeModel: runtime.activeModel,
+        providerMode: runtime.providerMode,
+        liveProviderConfigured: runtime.liveProviderConfigured,
+        dailyLiveLimitPerUser: runtime.dailyLiveLimitPerUser,
         database: getDatabaseStatus(),
         streamingSupported: true,
         multilingual: ['en', 'kn', 'hi'],
@@ -382,6 +409,23 @@ export const AIController = {
         knowledgeDocsCount: 23,
       },
     })
+  },
+
+  /**
+   * GET /api/ai/quota
+   * Returns authenticated user's daily live LLM quota usage without exposing secrets
+   */
+  async getQuota(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { aiQuotaService } = await import('./aiQuota.service.js')
+      const quota = await aiQuotaService.getUsage(req.user!.id)
+      res.json({
+        success: true,
+        data: quota,
+      })
+    } catch (err) {
+      next(err)
+    }
   },
 
   /**

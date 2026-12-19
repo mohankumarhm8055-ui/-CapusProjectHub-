@@ -45,6 +45,13 @@ export interface BackendStatus {
   isAvailable: boolean
   identity?: string
   activeProvider?: string
+  configuredProvider?: string
+  fallbackProvider?: string
+  autoFallbackEnabled?: boolean
+  activeModel?: string
+  providerMode?: 'LIVE' | 'DETERMINISTIC_FALLBACK'
+  liveProviderConfigured?: boolean
+  dailyLiveLimitPerUser?: number
   streamingSupported?: boolean
   multilingual?: string[]
   database?: {
@@ -53,6 +60,15 @@ export interface BackendStatus {
     persistent: boolean
     lastError?: string
   }
+}
+
+export interface AIQuotaStatus {
+  userId: string
+  dateKey: string
+  used: number
+  limit: number
+  remaining: number
+  exceeded: boolean
 }
 
 export const aiMentorApiService = {
@@ -72,6 +88,13 @@ export const aiMentorApiService = {
           isAvailable: true,
           identity: json.data.identity,
           activeProvider: json.data.activeProvider,
+          configuredProvider: json.data.configuredProvider,
+          fallbackProvider: json.data.fallbackProvider,
+          autoFallbackEnabled: json.data.autoFallbackEnabled,
+          activeModel: json.data.activeModel,
+          providerMode: json.data.providerMode,
+          liveProviderConfigured: json.data.liveProviderConfigured,
+          dailyLiveLimitPerUser: json.data.dailyLiveLimitPerUser,
           streamingSupported: json.data.streamingSupported,
           multilingual: json.data.multilingual,
           database: json.data.database,
@@ -80,6 +103,19 @@ export const aiMentorApiService = {
       return { connected: false, isAvailable: false }
     } catch {
       return { connected: false, isAvailable: false }
+    }
+  },
+
+  async getQuota(): Promise<AIQuotaStatus | null> {
+    try {
+      const res = await fetch(`${getBase()}/quota`, {
+        headers: getApiHeaders({}, false),
+      })
+      if (!res.ok) return null
+      const json = await res.json()
+      return json.success ? (json.data as AIQuotaStatus) : null
+    } catch {
+      return null
     }
   },
 
@@ -161,6 +197,7 @@ export const aiMentorApiService = {
       content: m.content,
       timestamp: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       status: m.status,
+      providerMetadata: m.providerMetadata,
     }))
 
     return {
@@ -283,6 +320,7 @@ export const aiMentorApiService = {
                   role: m.role,
                   content: m.content,
                   status: m.status,
+                  providerMetadata: m.providerMetadata,
                   timestamp: new Date(m.createdAt || Date.now()).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',

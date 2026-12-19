@@ -967,6 +967,7 @@ export class WorkspaceService {
       mode: input.mode,
       prompt: input.prompt,
       taskToBreakDown,
+      actorId: actor.id,
     })
   }
 

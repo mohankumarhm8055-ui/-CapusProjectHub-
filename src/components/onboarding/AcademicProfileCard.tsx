@@ -168,23 +168,28 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
   const deptOptions =
     department && !DEPARTMENTS.includes(department) ? [department, ...DEPARTMENTS] : DEPARTMENTS
 
+  const fieldInputClass =
+    'w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700/90 bg-slate-50/80 dark:bg-zinc-900 text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:bg-white dark:focus:bg-zinc-950 focus:border-[#6658FF] dark:focus:border-[#7C70FF] focus:ring-2 focus:ring-[#6658FF]/20 dark:focus:ring-[#7C70FF]/25 transition-colors'
+
+  const selectOptionClass = 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100'
+
   return (
     <section
       aria-label="Academic Profile Onboarding"
-      className={`rounded-2xl border p-5 sm:p-6 transition-all ${
+      className={`rounded-2xl border p-5 sm:p-6 transition-colors ${
         profileStatus.isComplete
-          ? 'bg-white border-slate-200/90 shadow-xs'
-          : 'bg-gradient-to-br from-[#F7F6FF] via-white to-[#F2F6FC] border-[#6658FF]/30 shadow-sm'
+          ? 'bg-white dark:bg-[#111114] border-slate-200/90 dark:border-zinc-800 shadow-xs'
+          : 'bg-white dark:bg-[#111114] border-[#6658FF]/35 dark:border-[#7C70FF]/40 shadow-sm dark:shadow-none ring-1 ring-[#6658FF]/10 dark:ring-[#7C70FF]/15'
       }`}
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                 profileStatus.isComplete
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-amber-50 dark:bg-amber-950/45 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
               }`}
             >
               {profileStatus.isComplete ? (
@@ -200,14 +205,14 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
             </span>
           </div>
 
-          <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-zinc-50">
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-zinc-50 tracking-tight">
             {title ||
               (profileStatus.isComplete
                 ? 'Student Academic Profile'
                 : 'Complete Your Academic Profile')}
           </h2>
 
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
             {description ||
               (profileStatus.isComplete
                 ? `${currentUser.collegeName} · ${currentUser.department} · ${currentUser.usnOrEmployeeId} (${currentUser.semesterOrDesignation}, ${currentUser.academicYear})`
@@ -219,9 +224,9 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-medium text-slate-700 dark:text-zinc-200 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer"
           >
-            <Pencil className="w-3.5 h-3.5" />
+            <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
             <span>{expanded ? 'Hide Form' : profileStatus.isComplete ? 'Edit Details' : 'Complete Now'}</span>
           </button>
         </div>
@@ -229,22 +234,40 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
 
       {/* Progress Bar & Missing Pills when incomplete */}
       {!profileStatus.isComplete && (
-        <div className="mt-4 space-y-2.5">
-          <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-zinc-800 overflow-hidden">
+        <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-zinc-800/80 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-medium text-slate-500 dark:text-zinc-400">
+              Academic onboarding progress
+            </span>
+            <span className="font-mono font-semibold cph-tabular text-slate-700 dark:text-zinc-200">
+              {profileStatus.completedCount}/{profileStatus.totalCount} fields • {profileStatus.percentage}%
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-valuenow={profileStatus.percentage}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Academic profile completion progress"
+            className="w-full h-2 rounded-full bg-slate-200/80 dark:bg-zinc-800 overflow-hidden"
+          >
             <div
-              className="h-full rounded-full bg-[#6658FF] dark:bg-[#7C70FF] transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-[#6658FF] to-[#8175FF] dark:from-[#7C70FF] dark:to-[#958BFF] transition-all duration-300"
               style={{ width: `${Math.max(profileStatus.percentage, 0)}%` }}
             />
           </div>
           {profileStatus.missingFields.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="font-medium text-slate-500 dark:text-zinc-400">Missing:</span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
+              <span className="font-medium text-slate-500 dark:text-zinc-400 mr-0.5">
+                Missing fields:
+              </span>
               {profileStatus.missingFields.map((fieldKey) => (
                 <span
                   key={fieldKey}
-                  className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 font-medium"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-slate-100/90 dark:bg-zinc-800/90 border border-slate-200 dark:border-zinc-700/90 text-slate-700 dark:text-zinc-200 font-medium"
                 >
-                  {FIELD_LABELS[fieldKey] || fieldKey}
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400 shrink-0" />
+                  <span>{FIELD_LABELS[fieldKey] || fieldKey}</span>
                 </span>
               ))}
             </div>
@@ -253,27 +276,33 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
       )}
 
       {errorMsg && (
-        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200 flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
           <span>{errorMsg}</span>
         </div>
       )}
       {successMsg && (
-        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div
+          role="status"
+          className="mt-4 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {expanded && (
-        <form onSubmit={handleSave} className="mt-5 pt-5 border-t border-slate-200/80 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <form onSubmit={handleSave} className="mt-5 pt-5 border-t border-slate-200/80 dark:border-zinc-800 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 text-sm">
             <div>
-              <label htmlFor="prof-college" className="block text-xs font-bold text-slate-700 mb-1">
-                College / University <span className="text-rose-500">*</span>
+              <label htmlFor="prof-college" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                College / University <span className="text-rose-500 dark:text-rose-400">*</span>
               </label>
               <div className="relative">
-                <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Building2 className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="prof-college"
                   type="text"
@@ -281,27 +310,27 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
                   onChange={(e) => setCollegeName(e.target.value)}
                   placeholder="e.g. R.V. College of Engineering"
                   required={requireAllFields}
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#6658FF] focus:ring-2 focus:ring-[#6658FF]/15"
+                  className={fieldInputClass}
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="prof-dept" className="block text-xs font-bold text-slate-700 mb-1">
-                Academic Department <span className="text-rose-500">*</span>
+              <label htmlFor="prof-dept" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                Academic Department <span className="text-rose-500 dark:text-rose-400">*</span>
               </label>
               <div className="relative">
-                <BookOpen className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <BookOpen className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <select
                   id="prof-dept"
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
                   required={requireAllFields}
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#6658FF] focus:ring-2 focus:ring-[#6658FF]/15"
+                  className={fieldInputClass}
                 >
-                  <option value="">Select department...</option>
+                  <option value="" className={selectOptionClass}>Select department...</option>
                   {deptOptions.map((d) => (
-                    <option key={d} value={d}>
+                    <option key={d} value={d} className={selectOptionClass}>
                       {d}
                     </option>
                   ))}
@@ -310,11 +339,11 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
             </div>
 
             <div>
-              <label htmlFor="prof-usn" className="block text-xs font-bold text-slate-700 mb-1">
-                USN / Student ID <span className="text-rose-500">*</span>
+              <label htmlFor="prof-usn" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                USN / Student ID <span className="text-rose-500 dark:text-rose-400">*</span>
               </label>
               <div className="relative">
-                <IdCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <IdCard className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="prof-usn"
                   type="text"
@@ -322,28 +351,28 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
                   onChange={(e) => setUsn(e.target.value)}
                   placeholder="e.g. 1RV22CS042"
                   required={requireAllFields}
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 uppercase placeholder:normal-case focus:outline-none focus:border-[#6658FF] focus:ring-2 focus:ring-[#6658FF]/15"
+                  className={`${fieldInputClass} uppercase placeholder:normal-case`}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="prof-sem" className="block text-xs font-bold text-slate-700 mb-1">
-                  Current Semester <span className="text-rose-500">*</span>
+                <label htmlFor="prof-sem" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                  Current Semester <span className="text-rose-500 dark:text-rose-400">*</span>
                 </label>
                 <div className="relative">
-                  <Layers className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Layers className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <select
                     id="prof-sem"
                     value={semester}
                     onChange={(e) => setSemester(e.target.value)}
                     required={requireAllFields}
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#6658FF] focus:ring-2 focus:ring-[#6658FF]/15"
+                    className={fieldInputClass}
                   >
-                    <option value="">Select semester...</option>
+                    <option value="" className={selectOptionClass}>Select semester...</option>
                     {SEMESTERS.map((s) => (
-                      <option key={s} value={s}>
+                      <option key={s} value={s} className={selectOptionClass}>
                         {s}
                       </option>
                     ))}
@@ -352,21 +381,21 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
               </div>
 
               <div>
-                <label htmlFor="prof-year" className="block text-xs font-bold text-slate-700 mb-1">
-                  Academic Year <span className="text-rose-500">*</span>
+                <label htmlFor="prof-year" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                  Academic Year <span className="text-rose-500 dark:text-rose-400">*</span>
                 </label>
                 <div className="relative">
-                  <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Calendar className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <select
                     id="prof-year"
                     value={academicYear}
                     onChange={(e) => setAcademicYear(e.target.value)}
                     required={requireAllFields}
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#6658FF] focus:ring-2 focus:ring-[#6658FF]/15"
+                    className={fieldInputClass}
                   >
-                    <option value="">Select year...</option>
+                    <option value="" className={selectOptionClass}>Select year...</option>
                     {ACADEMIC_YEARS.map((y) => (
-                      <option key={y} value={y}>
+                      <option key={y} value={y} className={selectOptionClass}>
                         {y}
                       </option>
                     ))}
@@ -376,11 +405,11 @@ export const AcademicProfileCard: React.FC<AcademicProfileCardProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#6658FF] hover:bg-[#5547EE] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#6658FF] to-[#5546EA] hover:from-[#5749F5] hover:to-[#4738DE] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/50"
             >
               <span>{saving ? 'Saving Academic Profile...' : 'Save Academic Profile'}</span>
             </button>
