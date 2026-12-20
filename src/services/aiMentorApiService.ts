@@ -6,6 +6,7 @@ const getBase = () => `${getApiBaseUrl()}/api/ai`
 export interface ConversationContextData {
   conversationId: string
   mode: 'PROJECT_DISCOVERY' | 'CAMPUSPROJECTHUB_INTRO' | 'GENERAL_MENTORING'
+  activeProjectId?: string
   currentProjectIdea?: string
   projectCategory?: string
   studentObjectives: string[]
@@ -155,11 +156,15 @@ export const aiMentorApiService = {
   /**
    * Create a new conversation
    */
-  async createConversation(title?: string): Promise<Conversation> {
+  async createConversation(title?: string, projectId?: string): Promise<Conversation> {
+    const payload: Record<string, unknown> = { title }
+    if (projectId) {
+      payload.projectId = projectId
+    }
     const res = await fetch(`${getBase()}/conversations`, {
       method: 'POST',
       headers: getApiHeaders(),
-      body: JSON.stringify({ title }),
+      body: JSON.stringify(payload),
     })
 
     if (!res.ok) {
@@ -219,6 +224,23 @@ export const aiMentorApiService = {
   async getConversationContext(id: string): Promise<ConversationContextData | null> {
     const res = await fetch(`${getBase()}/conversations/${id}/context`, {
       headers: getApiHeaders({}, false),
+    })
+    if (!res.ok) return null
+    const json = await res.json()
+    return json.data || null
+  },
+
+  /**
+   * Persist or clear the linked CampusProjectHub project for a conversation
+   */
+  async updateConversationProject(
+    id: string,
+    activeProjectId: string | null
+  ): Promise<ConversationContextData | null> {
+    const res = await fetch(`${getBase()}/conversations/${id}/context`, {
+      method: 'PATCH',
+      headers: getApiHeaders(),
+      body: JSON.stringify({ activeProjectId }),
     })
     if (!res.ok) return null
     const json = await res.json()

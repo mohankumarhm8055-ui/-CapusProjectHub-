@@ -14,6 +14,11 @@ import { conversationalEngine } from './conversational-engine/conversational.eng
 import type { AuthUser } from '../../middleware/auth.middleware.js'
 import { workspaceService } from '../workspace/workspace.service.js'
 import {
+  EngineeringDecisionRepository,
+  RequirementTraceabilityRepository,
+} from '../continuity/continuity.model.js'
+import { ProjectEvidenceRepository } from '../intelligence/intelligence.model.js'
+import {
   buildAuthorizedProjectSnapshot,
   buildProjectAwareMockMentorResponse,
   formatProjectContextForPrompt,
@@ -250,7 +255,17 @@ ${formattedMatches.join('\n\n')}
     const effectiveActor: AuthUser = actor || { id: ownerId, role: 'student' }
     try {
       const bundle = await workspaceService.getWorkspaceBundle(effectiveActor, projectId)
-      return buildAuthorizedProjectSnapshot(bundle)
+      const [decisions, evidenceRecords, traceabilityRecords] = await Promise.all([
+        EngineeringDecisionRepository.listByProject(projectId).catch(() => []),
+        ProjectEvidenceRepository.listByProject(projectId).catch(() => []),
+        RequirementTraceabilityRepository.listByProject(projectId).catch(() => []),
+      ])
+      return buildAuthorizedProjectSnapshot({
+        ...bundle,
+        decisions,
+        evidenceRecords,
+        traceabilityRecords,
+      })
     } catch (err: any) {
       if (err?.statusCode === 403) {
         throw err

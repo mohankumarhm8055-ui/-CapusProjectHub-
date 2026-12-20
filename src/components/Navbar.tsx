@@ -1,6 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, Menu, UserCheck, X } from 'lucide-react'
+import {
+  Award,
+  Calendar,
+  CheckSquare,
+  ChevronDown,
+  Compass,
+  FileSpreadsheet,
+  FolderGit2,
+  FolderKanban,
+  Home,
+  LayoutDashboard,
+  Menu,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  X,
+} from 'lucide-react'
 import BrandLogo from './BrandLogo'
 import AuthButtons from './AuthButtons'
 import { MyConnectionsModal } from './connections/MyConnectionsModal'
@@ -18,6 +34,8 @@ interface NavbarProps {
 interface NavItem {
   label: string
   to: string
+  isSparkle?: boolean
+  Icon: React.ComponentType<{ className?: string }>
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -25,15 +43,26 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSignUpClick,
   transparent = false,
 }) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null)
+  const [moreOpenPath, setMoreOpenPath] = useState<string | null>(null)
+  const [workspaceSubmenuOpen, setWorkspaceSubmenuOpen] = useState(true)
   const [connectionsModalOpen, setConnectionsModalOpen] = useState(false)
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(() =>
     authService.getCurrentUser()
   )
+  const headerRef = useRef<HTMLElement | null>(null)
+  const drawerRef = useRef<HTMLDivElement | null>(null)
   const moreDropdownRef = useRef<HTMLDivElement | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
+
+  const mobileMenuOpen = mobileOpenPath === location.pathname
+  const moreMenuOpen = moreOpenPath === location.pathname
+
+  const closeMenus = () => {
+    setMobileOpenPath(null)
+    setMoreOpenPath(null)
+  }
 
   useEffect(() => {
     const syncAuth = () => setCurrentUser(authService.getCurrentUser())
@@ -42,15 +71,32 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [])
 
   useEffect(() => {
+    if (!mobileMenuOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prevOverflow
+    }
+  }, [mobileMenuOpen])
+
+  useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (moreDropdownRef.current && !moreDropdownRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false)
+      const target = e.target as Node
+      if (moreDropdownRef.current && !moreDropdownRef.current.contains(target)) {
+        setMoreOpenPath(null)
+      }
+      if (
+        headerRef.current &&
+        !headerRef.current.contains(target) &&
+        (!drawerRef.current || !drawerRef.current.contains(target))
+      ) {
+        setMobileOpenPath(null)
       }
     }
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMoreMenuOpen(false)
-        setMobileMenuOpen(false)
+        setMoreOpenPath(null)
+        setMobileOpenPath(null)
       }
     }
     document.addEventListener('mousedown', handleOutside)
@@ -84,220 +130,373 @@ export const Navbar: React.FC<NavbarProps> = ({
     return false
   }
 
-  const navItems: NavItem[] = currentUser
+  const primaryNavItems: NavItem[] = currentUser
     ? [
-        { label: 'Home', to: '/' },
-        { label: 'Dashboard', to: '/dashboard' },
-        { label: 'Explore Projects', to: '/explore-projects' },
-        { label: 'AI Mentor', to: '/ai-mentor' },
-        { label: 'Projects', to: '/project-registration' },
-        { label: 'Workspace', to: '/workspace' },
-        { label: 'Schedule', to: '/academic-schedule' },
-        { label: 'Activities', to: '/activity-tracker' },
-        { label: 'Weekly', to: '/weekly-reports' },
-        ...(isFacultyOrAdmin ? [{ label: 'Review', to: '/faculty-review' }] : []),
-        ...(currentUser?.role === 'admin' ? [{ label: 'Admin', to: '/admin' }] : []),
-        {
-          label: 'Final',
-          to: isFacultyOrAdmin ? '/faculty-final-review' : '/final-completion',
-        },
+        { label: 'Home', to: '/', Icon: Home },
+        { label: 'Dashboard', to: '/dashboard', Icon: LayoutDashboard },
+        { label: 'Explore Projects', to: '/explore-projects', Icon: Compass },
+        { label: 'AI Mentor', to: '/ai-mentor', isSparkle: true, Icon: Sparkles },
+        { label: 'Projects', to: '/project-registration', Icon: FolderGit2 },
       ]
     : [
-        { label: 'Home', to: '/' },
-        { label: 'Explore Projects', to: '/explore-projects' },
-        { label: 'AI Mentor', to: '/ai-mentor' },
-        { label: 'Projects', to: '/project-registration' },
-        { label: 'Workspace', to: '/workspace' },
+        { label: 'Home', to: '/', Icon: Home },
+        { label: 'Explore Projects', to: '/explore-projects', Icon: Compass },
+        { label: 'AI Mentor', to: '/ai-mentor', isSparkle: true, Icon: Sparkles },
+        { label: 'Projects', to: '/project-registration', Icon: FolderGit2 },
+        { label: 'Workspace', to: '/workspace', Icon: FolderKanban },
       ]
 
-  // Tablet (768-1023px): indices 0..1 inline, indices 2+ inside Workspace dropdown
-  // Laptop (1024-1279px): indices 0..3 inline, indices 4+ inside Workspace dropdown
-  // Desktop (>=1280px): keep top bar uncluttered by showing primary 6 items inline + overflow menu if needed
-  const getItemVisibilityClass = (idx: number) => {
-    if (idx <= 1) return 'inline-flex'
-    if (idx <= 3) return 'hidden lg:inline-flex'
-    if (idx <= 5) return 'hidden xl:inline-flex'
-    return 'hidden'
-  }
+  const workspaceMenuItems: NavItem[] = currentUser
+    ? [
+        { label: 'Project Workspace', to: '/workspace', Icon: FolderKanban },
+        { label: 'Schedule', to: '/academic-schedule', Icon: Calendar },
+        { label: 'Activities', to: '/activity-tracker', Icon: CheckSquare },
+        { label: 'Weekly Reports', to: '/weekly-reports', Icon: FileSpreadsheet },
+        ...(isFacultyOrAdmin
+          ? [{ label: 'Faculty Review', to: '/faculty-review', Icon: ShieldCheck }]
+          : []),
+        ...(currentUser?.role === 'admin'
+          ? [{ label: 'Admin Portal', to: '/admin', Icon: ShieldCheck }]
+          : []),
+        {
+          label: isFacultyOrAdmin ? 'Final Review' : 'Final Submission',
+          to: isFacultyOrAdmin ? '/faculty-final-review' : '/final-completion',
+          Icon: Award,
+        },
+      ]
+    : []
 
-  const getDropdownItemVisibilityClass = (idx: number) => {
-    if (idx <= 1) return 'hidden'
-    if (idx <= 3) return 'block lg:hidden'
-    if (idx <= 5) return 'block xl:hidden'
-    return 'block'
-  }
-
-  const isMoreActive = navItems.slice(2).some((item) => isActive(item.to))
+  const isWorkspaceActive = workspaceMenuItems.some((item) => isActive(item.to))
 
   const linkClass = (active: boolean) =>
-    `px-2.5 xl:px-3 py-1.5 rounded-lg text-[13px] font-medium whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 ${
+    `relative inline-flex items-center gap-1.5 px-2.5 2xl:px-3 py-1.5 rounded-lg text-[13px] 2xl:text-sm font-medium whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 ${
       active
-        ? 'bg-white dark:bg-zinc-800 text-[#5B4DF5] dark:text-[#A59EFF] shadow-2xs border border-slate-200/80 dark:border-zinc-700'
-        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-white/70 dark:hover:bg-zinc-800/60 border border-transparent'
+        ? 'bg-white dark:bg-indigo-500/20 text-[#5B4DF5] dark:text-white shadow-2xs border border-slate-200/80 dark:border-indigo-400/20'
+        : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.06] border border-transparent'
     }`
 
+  const renderActiveGlow = (active: boolean) =>
+    active ? (
+      <span
+        aria-hidden="true"
+        className="pointer-events-none hidden dark:block absolute -bottom-px left-1/2 -translate-x-1/2 w-5 h-0.5 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.85)]"
+      />
+    ) : null
+
   return (
-    <header
-      className={`relative z-50 w-full transition-colors duration-200 ${
-        transparent
-          ? 'bg-slate-50/80 dark:bg-zinc-950/80 backdrop-blur-md border-b border-slate-200/70 dark:border-zinc-800/80'
-          : 'bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-zinc-800'
-      }`}
-    >
-      <nav
-        aria-label="Primary Navigation"
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-3"
+    <>
+      <header
+        ref={headerRef}
+        className={`sticky top-0 z-50 w-full backdrop-blur-md transition-colors duration-200 pt-[env(safe-area-inset-top)] ${
+          transparent
+            ? 'bg-white/85 md:bg-slate-50/80 dark:bg-[#0B0D17]/85 border-b border-slate-200 md:border-slate-200/70 dark:border-white/10'
+            : 'bg-white/90 md:bg-white/95 dark:bg-[#0B0D17]/85 border-b border-slate-200 md:border-slate-200/80 dark:border-white/10'
+        }`}
       >
-        {/* LEFT: Brand Logo + Name + Subtitle */}
-        <Link
-          to="/"
-          className="shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 rounded-lg"
-          onClick={() => {
-            setMobileMenuOpen(false)
-            setMoreMenuOpen(false)
-          }}
+        <nav
+          aria-label="Primary Navigation"
+          className="max-w-7xl mx-auto px-3 min-[360px]:px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4"
         >
-          <BrandLogo />
-        </Link>
-
-        {/* CENTER (Tablet md+, Laptop lg+, Desktop xl+) */}
-        <div className="hidden md:flex items-center justify-center min-w-0 flex-1">
-          <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl bg-slate-100/80 dark:bg-zinc-900/90 border border-slate-200/75 dark:border-zinc-800">
-            {navItems.map((item, idx) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`${getItemVisibilityClass(idx)} ${linkClass(isActive(item.to))}`}
-              >
-                {item.label}
-              </Link>
-            ))}
-
-            {/* Overflow Workspace Menu for Tablet (768px), Laptop (1024px) & secondary links on Desktop */}
-            {navItems.length > 2 && (
-              <div
-                ref={moreDropdownRef}
-                className={`relative shrink-0 ${navItems.length <= 6 ? 'xl:hidden' : ''}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setMoreMenuOpen((prev) => !prev)}
-                  aria-expanded={moreMenuOpen}
-                  aria-haspopup="menu"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 ${
-                    isMoreActive || moreMenuOpen
-                      ? 'bg-white dark:bg-zinc-800 text-[#5B4DF5] dark:text-[#A59EFF] shadow-2xs border border-slate-200/80 dark:border-zinc-700'
-                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-white/70 dark:hover:bg-zinc-800/60 border border-transparent'
-                  }`}
-                >
-                  <span>Workspace</span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform ${moreMenuOpen ? 'rotate-180' : ''}`}
-                  />
-                </button>
-
-                {moreMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 mt-2 w-52 rounded-xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 shadow-lg z-50 p-1.5 space-y-0.5"
-                  >
-                    {navItems.map((item, idx) => (
-                      <Link
-                        key={item.to}
-                        to={item.to}
-                        role="menuitem"
-                        onClick={() => setMoreMenuOpen(false)}
-                        className={`${getDropdownItemVisibilityClass(idx)} px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                          isActive(item.to)
-                            ? 'bg-indigo-50 dark:bg-indigo-500/15 text-[#5B4DF5] dark:text-indigo-300'
-                            : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-900 hover:text-[#5B4DF5] dark:hover:text-indigo-300'
-                        }`}
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* RIGHT (Tablet & Desktop >= 768px): Theme + Notifications + Auth / Profile Menu */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
-          <ThemeSwitcher compact />
-          <NotificationBell />
-          <AuthButtons
-            onSignInClick={onSignInClick}
-            onSignUpClick={onSignUpClick}
-            onOpenMentorship={handleOpenMentorship}
-          />
-        </div>
-
-        {/* RIGHT (Mobile < 768px): Theme + Notification Bell + Hamburger Menu */}
-        <div className="flex md:hidden items-center gap-1.5 shrink-0">
-          <ThemeSwitcher compact />
-          <NotificationBell />
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="p-2 rounded-lg text-slate-700 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40"
-            aria-label="Toggle navigation menu"
-            aria-expanded={mobileMenuOpen}
-            aria-controls="mobile-nav-drawer"
+          {/* LEFT ZONE: Brand */}
+          <Link
+            to="/"
+            className="shrink-0 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 rounded-lg"
+            onClick={closeMenus}
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-      </nav>
+            <BrandLogo />
+          </Link>
 
-      {/* Mobile Navigation Drawer (< 768px) */}
-      {mobileMenuOpen && (
-        <div
-          id="mobile-nav-drawer"
-          className="md:hidden absolute left-0 right-0 top-full max-h-[calc(100vh-4rem)] overflow-y-auto bg-white/98 dark:bg-zinc-950/98 backdrop-blur-xl border-b border-slate-200 dark:border-zinc-800 px-4 py-4 space-y-3 shadow-xl z-50"
-        >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-zinc-800">
-            <span className="text-xs font-medium text-slate-500 dark:text-zinc-400">Appearance</span>
-            <ThemeSwitcher />
+          {/* CENTER ZONE: Primary Navigation (Desktop xl >= 1280px) */}
+          <div className="hidden xl:flex flex-1 min-w-0 items-center justify-center">
+            <div className="flex items-center gap-0.5 px-1.5 py-1 rounded-xl bg-slate-100/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10">
+              {primaryNavItems.map((item) => {
+                const active = isActive(item.to)
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    aria-current={active ? 'page' : undefined}
+                    className={linkClass(active)}
+                  >
+                    <span>{item.label}</span>
+                    {item.isSparkle && (
+                      <Sparkles
+                        className="w-3.5 h-3.5 text-[#6658FF] dark:text-indigo-300 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {renderActiveGlow(active)}
+                  </Link>
+                )
+              })}
+
+              {/* Single Workspace Dropdown (Authenticated) */}
+              {workspaceMenuItems.length > 0 && (
+                <div ref={moreDropdownRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMoreOpenPath((prev) =>
+                        prev === location.pathname ? null : location.pathname
+                      )
+                    }
+                    aria-expanded={moreMenuOpen}
+                    aria-haspopup="menu"
+                    className={`cursor-pointer ${linkClass(isWorkspaceActive || moreMenuOpen)}`}
+                  >
+                    <span>Workspace</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${moreMenuOpen ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {renderActiveGlow(isWorkspaceActive || moreMenuOpen)}
+                  </button>
+
+                  {moreMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Workspace navigation"
+                      className="absolute right-0 mt-2 w-56 rounded-xl bg-white dark:bg-[#0F1220] border border-slate-200 dark:border-white/10 shadow-xl z-50 p-1.5 space-y-0.5"
+                    >
+                      {workspaceMenuItems.map((item) => {
+                        const active = isActive(item.to)
+                        return (
+                          <Link
+                            key={item.to}
+                            to={item.to}
+                            role="menuitem"
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => setMoreOpenPath(null)}
+                            className={`block px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                              active
+                                ? 'bg-indigo-50 dark:bg-indigo-500/20 text-[#5B4DF5] dark:text-white border border-indigo-200/70 dark:border-indigo-400/20'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-[#5B4DF5] dark:hover:text-white border border-transparent'
+                            }`}
+                          >
+                            {item.label}
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-1">
-            {navItems.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`block px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  isActive(item.to)
-                    ? 'bg-[#6658FF] text-white'
-                    : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-900'
-                }`}
-              >
-                {item.label}
-              </Link>
-            ))}
+          {/* RIGHT ZONE: Essential Controls */}
+          <div className="flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
+            <ThemeSwitcher compact mobileMenu />
+            <NotificationBell />
+
+            <div className="hidden md:block shrink-0">
+              <AuthButtons
+                onSignInClick={onSignInClick}
+                onSignUpClick={onSignUpClick}
+                onOpenMentorship={handleOpenMentorship}
+              />
+            </div>
 
             <button
               type="button"
-              onClick={() => {
-                setMobileMenuOpen(false)
-                handleOpenMentorship()
-              }}
-              className="w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-900 cursor-pointer"
+              onClick={() =>
+                setMobileOpenPath((prev) =>
+                  prev === location.pathname ? null : location.pathname
+                )
+              }
+              className="xl:hidden inline-flex items-center justify-center w-11 h-11 md:w-10 md:h-10 rounded-xl border border-slate-200 md:border-transparent bg-white/90 md:bg-transparent dark:border-white/10 md:dark:border-transparent dark:bg-white/[0.06] md:dark:bg-transparent text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-white md:hover:bg-slate-100 dark:hover:bg-white/[0.11] md:dark:hover:bg-white/[0.08] shadow-2xs md:shadow-none transition-colors motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/50"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
             >
-              <UserCheck className="w-4 h-4 text-[#6658FF] dark:text-[#8E83FF]" />
-              <span>Mentorship & Connections</span>
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
+        </nav>
+      </header>
 
-          <div className="pt-3 border-t border-slate-100 dark:border-zinc-800">
-            <AuthButtons
-              variant="mobile"
-              onNavigate={() => setMobileMenuOpen(false)}
-              onSignInClick={onSignInClick}
-              onSignUpClick={onSignUpClick}
-            />
+      {/* Mobile Slide-Over Drawer (< 768px) & Tablet Top Sheet (768px–1279px) */}
+      {mobileMenuOpen && (
+        <div
+          id="mobile-nav-drawer"
+          ref={drawerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile Navigation"
+          className="xl:hidden fixed inset-0 z-[60] flex justify-end md:items-start md:pt-16"
+        >
+          {/* Dimmed Backdrop */}
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileOpenPath(null)}
+            className="fixed inset-0 bg-slate-950/45 dark:bg-black/65 backdrop-blur-xs md:bg-slate-950/20 md:dark:bg-black/40"
+          />
+
+          {/* Navigation Drawer Panel */}
+          <div className="relative z-10 w-[min(86vw,340px)] h-full md:w-full md:h-auto md:max-h-[calc(100vh-4rem)] bg-white dark:bg-[#0D101D] border-l md:border-l-0 md:border-b border-slate-200 dark:border-white/10 shadow-2xl flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)] md:pt-0 md:pr-0">
+            {/* Mobile Drawer Top Header */}
+            <div className="md:hidden h-16 px-4 shrink-0 flex items-center justify-between border-b border-slate-200/80 dark:border-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg border border-[#6658FF]/35 bg-[#6658FF]/10 dark:border-[#7C70FF]/40 dark:bg-[#7C70FF]/15 flex items-center justify-center font-mono font-semibold text-xs text-[#5B4DF5] dark:text-[#9D95FF] shrink-0">
+                  &lt;/&gt;
+                </div>
+                <span className="font-sans font-semibold text-[15px] text-slate-900 dark:text-white truncate">
+                  Navigation
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMobileOpenPath(null)}
+                aria-label="Close navigation menu"
+                className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.1] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Scrollable Navigation Links */}
+            <nav
+              aria-label="Drawer Navigation"
+              className="flex-1 overflow-y-auto px-4 py-4 space-y-1.5"
+            >
+              {primaryNavItems.map((item) => {
+                const active = isActive(item.to)
+                const Icon = item.Icon
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setMobileOpenPath(null)}
+                    className={`flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors border ${
+                      active
+                        ? 'bg-indigo-50 dark:bg-indigo-500/20 text-[#5B4DF5] dark:text-white border-indigo-200/80 dark:border-indigo-400/25 shadow-2xs'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white border-transparent'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active
+                            ? 'text-[#5B4DF5] dark:text-indigo-300'
+                            : 'text-slate-400 dark:text-slate-400'
+                        }`}
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-[#5B4DF5] dark:bg-indigo-400"
+                      />
+                    )}
+                  </Link>
+                )
+              })}
+
+              {/* Collapsible Workspace Submenu (Authenticated, zero duplicates) */}
+              {workspaceMenuItems.length > 0 && (
+                <div className="pt-2 mt-2 border-t border-slate-200/80 dark:border-white/10 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceSubmenuOpen((prev) => !prev)}
+                    aria-expanded={workspaceSubmenuOpen}
+                    aria-controls="drawer-workspace-submenu"
+                    className={`w-full flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors border cursor-pointer ${
+                      isWorkspaceActive
+                        ? 'bg-indigo-50/70 dark:bg-indigo-500/15 text-[#5B4DF5] dark:text-white border-indigo-200/70 dark:border-indigo-400/20'
+                        : 'text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] border-transparent'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <FolderKanban
+                        className={`w-4 h-4 shrink-0 ${
+                          isWorkspaceActive
+                            ? 'text-[#5B4DF5] dark:text-indigo-300'
+                            : 'text-slate-400 dark:text-slate-400'
+                        }`}
+                      />
+                      <span>Workspace</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${workspaceSubmenuOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+
+                  {workspaceSubmenuOpen && (
+                    <div
+                      id="drawer-workspace-submenu"
+                      className="pl-3 space-y-1 border-l border-slate-200 dark:border-white/10 ml-5"
+                    >
+                      {workspaceMenuItems.map((item) => {
+                        const active = isActive(item.to)
+                        const SubIcon = item.Icon
+                        return (
+                          <Link
+                            key={item.to}
+                            to={item.to}
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => setMobileOpenPath(null)}
+                            className={`flex items-center justify-between min-h-[42px] px-3 py-2 rounded-xl text-[13.5px] font-medium transition-colors border ${
+                              active
+                                ? 'bg-indigo-50 dark:bg-indigo-500/20 text-[#5B4DF5] dark:text-white border-indigo-200/80 dark:border-indigo-400/25'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white border-transparent'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2.5">
+                              <SubIcon
+                                className={`w-4 h-4 shrink-0 ${
+                                  active
+                                    ? 'text-[#5B4DF5] dark:text-indigo-300'
+                                    : 'text-slate-400 dark:text-slate-400'
+                                }`}
+                              />
+                              <span>{item.label}</span>
+                            </span>
+                            {active && (
+                              <span
+                                aria-hidden="true"
+                                className="w-1.5 h-1.5 rounded-full bg-[#5B4DF5] dark:bg-indigo-400"
+                              />
+                            )}
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpenPath(null)
+                  handleOpenMentorship()
+                }}
+                className="w-full text-left flex items-center gap-2.5 min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4 text-[#6658FF] dark:text-indigo-300 shrink-0" />
+                <span>Mentorship &amp; Connections</span>
+              </button>
+            </nav>
+
+            {/* Drawer Footer: Theme Control + Profile/Sign-In */}
+            <div className="md:hidden shrink-0 px-4 py-4 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.02] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Appearance
+                </span>
+                <ThemeSwitcher compact />
+              </div>
+
+              <AuthButtons
+                variant="mobile"
+                onNavigate={() => setMobileOpenPath(null)}
+                onSignInClick={onSignInClick}
+                onSignUpClick={onSignUpClick}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -307,7 +506,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         isOpen={connectionsModalOpen}
         onClose={() => setConnectionsModalOpen(false)}
       />
-    </header>
+    </>
   )
 }
 

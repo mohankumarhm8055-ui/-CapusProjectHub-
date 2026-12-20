@@ -30,7 +30,7 @@ const MarqueeRow: React.FC<MarqueeRowProps> = ({
         {repeatedWords.map((word, idx) => (
           <span
             key={`a-${idx}`}
-            className="text-[12vw] sm:text-[11vw] lg:text-[10vw] font-black uppercase tracking-tighter text-[#C2D2E4] opacity-90 transition-opacity"
+            className="text-[12vw] sm:text-[11vw] lg:text-[10vw] font-black uppercase tracking-tighter text-[#C2D2E4] opacity-90 dark:text-indigo-200 dark:opacity-[0.05] transition-opacity"
             style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
           >
             {word}
@@ -48,7 +48,7 @@ const MarqueeRow: React.FC<MarqueeRowProps> = ({
         {repeatedWords.map((word, idx) => (
           <span
             key={`b-${idx}`}
-            className="text-[12vw] sm:text-[11vw] lg:text-[10vw] font-black uppercase tracking-tighter text-[#C2D2E4] opacity-90 transition-opacity"
+            className="text-[12vw] sm:text-[11vw] lg:text-[10vw] font-black uppercase tracking-tighter text-[#C2D2E4] opacity-90 dark:text-indigo-200 dark:opacity-[0.05] transition-opacity"
             style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
           >
             {word}
@@ -61,7 +61,7 @@ const MarqueeRow: React.FC<MarqueeRowProps> = ({
 
 export const BackgroundMarquee: React.FC = () => {
   return (
-    <div className="absolute inset-0 z-0 flex flex-col justify-between overflow-hidden pointer-events-none opacity-95">
+    <div className="hidden md:flex absolute inset-0 z-0 flex-col justify-between overflow-hidden pointer-events-none opacity-95">
       {/* Row 1: Right to left — ultra-slow calm movement */}
       <MarqueeRow
         words={['PROJECTS', 'BUILD', 'ACADEMIC', 'PROJECTS']}

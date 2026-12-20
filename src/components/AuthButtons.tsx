@@ -34,8 +34,15 @@ const ROLE_STYLES: Record<string, { label: string; badge: string }> = {
   },
   admin: {
     label: 'Admin',
-    badge: 'bg-amber-50 text-amber-800 border border-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
+    badge: 'bg-amber-50 text-amber-800 border border-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/25',
   },
+}
+
+function getUserInitials(fullName?: string): string {
+  const parts = (fullName || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return ''
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
 export const AuthButtons: React.FC<AuthButtonsProps> = ({
@@ -91,23 +98,24 @@ export const AuthButtons: React.FC<AuthButtonsProps> = ({
   if (user) {
     const roleMeta = ROLE_STYLES[user.role] || {
       label: user.role,
-      badge: 'bg-slate-100 text-slate-700',
+      badge: 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200 dark:border-white/10',
     }
+    const initials = getUserInitials(user.fullName)
 
     if (variant === 'mobile') {
       return (
         <div className={`w-full space-y-2.5 ${className}`}>
-          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-[#6658FF]/10 dark:bg-[#7C70FF]/15 text-[#5B4DF5] dark:text-[#A59EFF] flex items-center justify-center shrink-0">
-                <UserIcon className="w-4 h-4" />
+              <div className="w-8 h-8 rounded-lg bg-[#6658FF]/10 dark:bg-indigo-500/25 text-[#5B4DF5] dark:text-indigo-200 border border-[#6658FF]/15 dark:border-indigo-400/25 flex items-center justify-center shrink-0 text-xs font-bold">
+                {initials || <UserIcon className="w-4 h-4" />}
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">{user.fullName}</p>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{user.email}</p>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{user.fullName}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</p>
               </div>
             </div>
-            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase shrink-0 ${roleMeta.badge}`}>
+            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide shrink-0 ${roleMeta.badge}`}>
               {roleMeta.label}
             </span>
           </div>
@@ -115,7 +123,7 @@ export const AuthButtons: React.FC<AuthButtonsProps> = ({
           <button
             type="button"
             onClick={handleSignOut}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 border border-rose-200 dark:border-rose-500/30 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 border border-rose-200 dark:border-rose-500/30 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
             <span>Sign Out</span>
@@ -132,42 +140,42 @@ export const AuthButtons: React.FC<AuthButtonsProps> = ({
           aria-expanded={menuOpen}
           aria-haspopup="menu"
           aria-label={`Account menu for ${user.fullName}`}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800/80 border border-slate-200 dark:border-zinc-800 text-xs text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40"
+          className="bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] border border-slate-200 dark:border-white/10 rounded-xl px-2.5 xl:px-3 py-1.5 flex items-center gap-2 shrink-0 text-xs text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40"
         >
-          <span className="w-6 h-6 rounded-md bg-[#6658FF]/10 dark:bg-[#7C70FF]/15 text-[#5B4DF5] dark:text-[#A59EFF] flex items-center justify-center shrink-0">
-            <UserIcon className="w-3.5 h-3.5" />
+          <span className="w-6 h-6 rounded-lg bg-[#6658FF]/10 dark:bg-indigo-500/25 text-[#5B4DF5] dark:text-indigo-200 border border-[#6658FF]/15 dark:border-indigo-400/25 flex items-center justify-center shrink-0 text-[10px] font-bold">
+            {initials || <UserIcon className="w-3.5 h-3.5" />}
           </span>
-          <span className="font-semibold max-w-[72px] sm:max-w-[96px] xl:max-w-[130px] truncate text-slate-900 dark:text-zinc-100">
+          <span className="font-semibold max-w-[115px] xl:max-w-[140px] truncate text-slate-900 dark:text-white">
             {user.fullName}
           </span>
-          <span className={`hidden sm:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase ${roleMeta.badge}`}>
+          <span className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide shrink-0 ${roleMeta.badge}`}>
             {roleMeta.label}
           </span>
           <ChevronDown
-            className={`w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
+            className={`w-3.5 h-3.5 text-slate-400 dark:text-slate-400 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
           />
         </button>
 
         {menuOpen && (
           <div
             role="menu"
-            className="absolute right-0 mt-2 w-68 rounded-xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 shadow-lg z-50 overflow-hidden"
+            className="absolute right-0 mt-2 w-68 rounded-xl bg-white dark:bg-[#0F1220] border border-slate-200 dark:border-white/10 shadow-xl z-50 overflow-hidden"
           >
-            <div className="px-3.5 py-3 border-b border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/70">
+            <div className="px-3.5 py-3 border-b border-slate-100 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100 truncate">{user.fullName}</p>
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase shrink-0 ${roleMeta.badge}`}>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{user.fullName}</p>
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide shrink-0 ${roleMeta.badge}`}>
                   {roleMeta.label}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">{user.email}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{user.email}</p>
               {user.department && (
-                <p className="text-[10px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">{user.department}</p>
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">{user.department}</p>
               )}
             </div>
 
-            <div className="px-3 py-2 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">Theme</span>
+            <div className="px-3 py-2 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Theme</span>
               <ThemeSwitcher compact />
             </div>
 
@@ -299,7 +307,7 @@ export const AuthButtons: React.FC<AuthButtonsProps> = ({
           if (onNavigate) onNavigate()
           if (onSignInClick) onSignInClick()
         }}
-        className="px-3.5 py-1.5 text-[13px] font-medium text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg transition-colors border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-center whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 cursor-pointer"
+        className="px-3.5 py-1.5 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.1] rounded-lg transition-colors border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.05] text-center whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6658FF]/40 cursor-pointer"
       >
         Sign In
       </Link>

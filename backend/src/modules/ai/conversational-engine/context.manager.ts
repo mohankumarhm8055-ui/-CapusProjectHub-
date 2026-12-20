@@ -343,20 +343,16 @@ export class ContextManager {
       }
     }
 
-    // Bare short title pitch when not asking a question / CampusProjectHub self-intro / tech-only
+    // Bare short title pitch when not asking a question / imperative command / active workspace query
     const looksLikeQuestion =
       lower.includes('?') ||
-      lower.startsWith('what ') ||
-      lower.startsWith('how ') ||
-      lower.startsWith('why ') ||
-      lower.startsWith('which ') ||
-      lower.startsWith('can ') ||
-      lower.startsWith('is ') ||
-      lower.startsWith('tell me') ||
-      lower.startsWith('explain ')
+      /^(what|how|why|which|who|where|when|can|could|should|would|is|are|do|does|did|will|tell me|explain|review|list|show|identify|recommend|check|summarize|summarise|analyze|analyse|find|audit|help|debug|compare|suggest|evaluate|give|provide|draft|verify)\b/.test(
+        lower
+      )
     const isSimpleGreeting = ['hi', 'hello', 'hey', 'yes', 'no', 'ok', 'sure', 'next', 'continue'].includes(lower)
 
     if (
+      !current.activeProjectId &&
       !extractedIdeaText &&
       !techOnlyCheck.isTechOnly &&
       !looksLikeQuestion &&

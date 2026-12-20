@@ -59,6 +59,7 @@ export interface MatchedRepoSummary {
 export interface IConversationContext {
   conversationId: string
   mode: ConversationMode
+  activeProjectId?: string
   currentProjectIdea?: string
   projectCategory?: string
   studentObjectives: string[]

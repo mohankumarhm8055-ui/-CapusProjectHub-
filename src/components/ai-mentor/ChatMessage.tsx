@@ -675,7 +675,10 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
             >
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                <span>Failed to complete generation. Connection or provider timeout occurred.</span>
+                <span>
+                  {message.content?.trim() ||
+                    'Failed to complete generation. Connection or provider timeout occurred.'}
+                </span>
               </div>
               {onRetry && (
                 <button

@@ -114,6 +114,8 @@ export const AIMentorPage: React.FC = () => {
   const stopGenerationRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
   const initialPromptHandledRef = useRef(false)
+  const restoredProjectIdRef = useRef<string | null>(null)
+  const workspacesRef = useRef<WorkspaceSummaryCard[]>([])
 
   const loadAuthorizedWorkspaces = async () => {
     if (!authService.getCurrentUser()) return
@@ -121,9 +123,16 @@ export const AIMentorPage: React.FC = () => {
     setWorkspaceContextError(null)
     try {
       const list = await workspaceApiService.listMyWorkspaces()
+      workspacesRef.current = list
       setWorkspaces(list)
       if (list.length > 0) {
-        setSelectedProjectId((prev) => (prev && list.some((w) => w.projectId === prev) ? prev : list[0].projectId))
+        setSelectedProjectId((prev) => {
+          const restored = restoredProjectIdRef.current
+          if (restored && list.some((w) => w.projectId === restored)) {
+            return restored
+          }
+          return prev && list.some((w) => w.projectId === prev) ? prev : list[0].projectId
+        })
       } else {
         setSelectedProjectId('')
         setProjectBundle(null)
@@ -176,6 +185,14 @@ export const AIMentorPage: React.FC = () => {
       ])
       setConversationContext(ctx)
       setFeedbackByMessageId(fbMap || {})
+
+      if (ctx?.activeProjectId) {
+        restoredProjectIdRef.current = ctx.activeProjectId
+        const known = workspacesRef.current
+        if (known.length === 0 || known.some((w) => w.projectId === ctx.activeProjectId)) {
+          setSelectedProjectId(ctx.activeProjectId)
+        }
+      }
 
       if (ctx?.activeEvaluationId) {
         const evalRec = await aiEvaluationApiService.getLatestByConversation(convId).catch(() => null)
@@ -300,7 +317,10 @@ export const AIMentorPage: React.FC = () => {
 
     if (backendStatus.isConnected) {
       try {
-        const remote = await aiMentorApiService.createConversation('New Academic Consultation')
+        const remote = await aiMentorApiService.createConversation(
+          'New Academic Consultation',
+          selectedProjectId || undefined
+        )
         setConversations((prev) => [remote, ...prev])
         setActiveConversationId(remote.id)
         try {
@@ -581,7 +601,10 @@ export const AIMentorPage: React.FC = () => {
 
       if (backendStatus.isConnected) {
         try {
-          const remoteConv = await aiMentorApiService.createConversation(newTitle)
+          const remoteConv = await aiMentorApiService.createConversation(
+            newTitle,
+            selectedProjectId || undefined
+          )
           targetConvId = remoteConv.id
           setConversations((prev) => [{ ...remoteConv, messages: [userMsg] }, ...prev])
           setActiveConversationId(remoteConv.id)
@@ -641,7 +664,8 @@ export const AIMentorPage: React.FC = () => {
       if (isOfflineDraftId(targetConvId)) {
         try {
           const newRemote = await aiMentorApiService.createConversation(
-            trimmed.slice(0, 42) || 'Project Consultation'
+            trimmed.slice(0, 42) || 'Project Consultation',
+            selectedProjectId || undefined
           )
           remoteTargetConvId = newRemote.id
           setActiveConversationId(newRemote.id)
@@ -1184,6 +1208,11 @@ export const AIMentorPage: React.FC = () => {
                 userName={currentUser?.fullName}
                 activeProjectTitle={projectBundle?.project.title}
                 hasLinkedProject={Boolean(selectedProjectId && projectBundle)}
+                recentConversations={conversations
+                  .filter((c) => !isOfflineDraftId(c.id))
+                  .slice(0, 3)
+                  .map((c) => ({ id: c.id, title: c.title }))}
+                onResumeConversation={(id) => void handleSelectConversation(id)}
                 onOpenContextPanel={() => setContextPanelOpen(true)}
                 onSelectSuggestion={handleSelectSuggestion}
                 onSendMessage={handleSendMessage}
@@ -1225,7 +1254,13 @@ export const AIMentorPage: React.FC = () => {
           onClose={() => setContextPanelOpen(false)}
           workspaces={workspaces}
           selectedProjectId={selectedProjectId}
-          onSelectProject={(id) => setSelectedProjectId(id)}
+          onSelectProject={(id) => {
+            restoredProjectIdRef.current = id
+            setSelectedProjectId(id)
+            if (activeConversationId && backendStatus.isConnected && !isOfflineDraftId(activeConversationId)) {
+              void aiMentorApiService.updateConversationProject(activeConversationId, id || null)
+            }
+          }}
           bundle={projectBundle}
           isLoading={isLoadingWorkspace}
           error={workspaceContextError}

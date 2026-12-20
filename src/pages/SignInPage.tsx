@@ -3,7 +3,12 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { Mail, Lock, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react'
 import AuthLayout from '../components/auth/AuthLayout'
 import AuthInput from '../components/auth/AuthInput'
-import { authService, isValidEmail, type AuthResponse } from '../services/authService'
+import {
+  authService,
+  isValidEmail,
+  resolvePostLoginRoute,
+  type AuthResponse,
+} from '../services/authService'
 
 export const SignInPage: React.FC = () => {
   const navigate = useNavigate()
@@ -51,7 +56,10 @@ export const SignInPage: React.FC = () => {
       })
       setAuthResponse(response)
       if (response.success) {
-        navigate(requestedFrom || response.targetDashboard || '/dashboard', { replace: true })
+        const nextRoute = response.user
+          ? resolvePostLoginRoute(response.user.role, requestedFrom, response.targetDashboard)
+          : requestedFrom || response.targetDashboard || '/dashboard'
+        navigate(nextRoute, { replace: true })
       }
     } finally {
       setSubmitting(false)

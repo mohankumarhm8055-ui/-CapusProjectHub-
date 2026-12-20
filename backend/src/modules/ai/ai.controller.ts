@@ -22,6 +22,7 @@ const messageFeedbackSchema = z.object({
 // Input validation schemas
 const createConversationSchema = z.object({
   title: z.string().trim().max(100).optional(),
+  projectId: z.string().trim().min(1).max(120).optional(),
 })
 
 const renameConversationSchema = z.object({
@@ -31,7 +32,7 @@ const renameConversationSchema = z.object({
 const sendMessageSchema = z.object({
   content: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message exceeds 4000 characters limit'),
   stream: z.boolean().optional().default(true),
-  projectId: z.string().trim().min(1).max(120).optional(),
+  projectId: z.string().trim().min(1).max(120).nullable().optional(),
 })
 
 const updateLearningProfileSchema = z.object({
@@ -69,6 +70,7 @@ const correctContextSchema = z.object({
   languagePreference: z.enum(['auto', 'en', 'kn', 'hi']).optional(),
   explanationStyle: z.enum(['step_by_step', 'concise', 'architecture_first', 'example_driven']).optional(),
   preferredTechnologies: z.array(z.string().trim().max(40)).max(20).optional(),
+  activeProjectId: z.string().trim().min(1).max(120).nullable().optional(),
 })
 
 export const AIController = {
@@ -80,7 +82,16 @@ export const AIController = {
       const ownerId = req.user!.id
       const parsed = createConversationSchema.parse(req.body)
 
+      if (parsed.projectId) {
+        await aiService.resolveAuthorizedProjectSnapshot(req.user!, ownerId, parsed.projectId)
+      }
+
       const conversation = await conversationService.createConversation(ownerId, parsed.title)
+      if (parsed.projectId) {
+        await contextManager.updateContext(conversation.id, ownerId, {
+          activeProjectId: parsed.projectId,
+        })
+      }
 
       res.status(201).json({
         success: true,
@@ -161,7 +172,14 @@ export const AIController = {
       const ownerId = req.user!.id
       const conversationId = String(req.params.conversationId)
       const parsed = correctContextSchema.parse(req.body || {})
-      const updated = await contextManager.correctContext(conversationId, ownerId, parsed)
+      if (parsed.activeProjectId) {
+        await aiService.resolveAuthorizedProjectSnapshot(req.user!, ownerId, parsed.activeProjectId)
+      }
+      const updates: Record<string, unknown> = { ...parsed }
+      if (parsed.activeProjectId === null) {
+        updates.activeProjectId = undefined
+      }
+      const updated = await contextManager.correctContext(conversationId, ownerId, updates as any)
       res.json({
         success: true,
         data: updated,
@@ -287,13 +305,36 @@ export const AIController = {
 
       // Verify conversation exists and belongs to user
       await conversationService.getConversation(conversationId, ownerId)
+      const convCtx = await contextManager.getOrCreateContext(conversationId, ownerId)
 
-      // Pre-validate optional linked project authorization before SSE headers or message persistence
+      let targetProjectId: string | undefined
+      if (parsed.projectId === null) {
+        if (convCtx.activeProjectId) {
+          await contextManager.updateContext(conversationId, ownerId, { activeProjectId: undefined })
+        }
+        targetProjectId = undefined
+      } else if (typeof parsed.projectId === 'string' && parsed.projectId.length > 0) {
+        targetProjectId = parsed.projectId
+      } else if (convCtx.activeProjectId) {
+        targetProjectId = convCtx.activeProjectId
+      }
+
+      // Pre-validate optional or persisted linked project authorization before SSE headers or message persistence
       const authorizedProjectSnapshot = await aiService.resolveAuthorizedProjectSnapshot(
         actor,
         ownerId,
-        parsed.projectId
+        targetProjectId
       )
+
+      if (
+        typeof parsed.projectId === 'string' &&
+        parsed.projectId.length > 0 &&
+        convCtx.activeProjectId !== parsed.projectId
+      ) {
+        await contextManager.updateContext(conversationId, ownerId, {
+          activeProjectId: parsed.projectId,
+        })
+      }
 
       const wantsStream = parsed.stream !== false && req.headers.accept?.includes('text/event-stream') !== false
 
@@ -303,7 +344,7 @@ export const AIController = {
           conversationId,
           ownerId,
           parsed.content,
-          { actor, projectId: parsed.projectId, projectSnapshot: authorizedProjectSnapshot }
+          { actor, projectId: targetProjectId, projectSnapshot: authorizedProjectSnapshot }
         )
 
         res.json({
@@ -361,7 +402,7 @@ export const AIController = {
             },
           },
           abortController.signal,
-          { actor, projectId: parsed.projectId, projectSnapshot: authorizedProjectSnapshot }
+          { actor, projectId: targetProjectId, projectSnapshot: authorizedProjectSnapshot }
         )
       } finally {
         res.off('close', onClientClose)

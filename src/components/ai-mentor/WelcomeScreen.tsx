@@ -19,6 +19,8 @@ interface WelcomeScreenProps {
   userName?: string
   activeProjectTitle?: string | null
   hasLinkedProject?: boolean
+  recentConversations?: Array<{ id: string; title: string }>
+  onResumeConversation?: (id: string) => void
   onOpenContextPanel?: () => void
   onSelectSuggestion: (prompt: string, title: string) => void
   onSendMessage: (text: string) => Promise<boolean> | boolean | void
@@ -52,6 +54,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   userName,
   activeProjectTitle,
   hasLinkedProject = false,
+  recentConversations = [],
+  onResumeConversation,
   onOpenContextPanel,
   onSelectSuggestion,
   onSendMessage,
@@ -107,6 +111,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             onOpenVoiceMode={onOpenVoiceMode}
             activeProjectTitle={activeProjectTitle}
           />
+          {onResumeConversation && recentConversations.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+              <span className="text-slate-400 dark:text-zinc-500 mr-1">Resume saved:</span>
+              {recentConversations.slice(0, 3).map((rc) => (
+                <button
+                  key={rc.id}
+                  type="button"
+                  onClick={() => onResumeConversation(rc.id)}
+                  className="max-w-[200px] truncate px-2.5 py-1 rounded-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-[#6658FF]/60 text-slate-600 dark:text-zinc-300 transition-colors cursor-pointer"
+                >
+                  {rc.title}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* 6 Focused Starter Prompts */}

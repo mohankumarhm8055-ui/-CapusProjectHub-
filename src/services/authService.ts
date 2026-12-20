@@ -89,8 +89,34 @@ export function isValidEmail(email: string): boolean {
   return emailRegex.test(email.trim())
 }
 
-export function getRoleDashboardRoute(_role: AuthenticatedRole): string {
-  return '/dashboard'
+export function getRoleDashboardRoute(role: AuthenticatedRole): string {
+  switch (role) {
+    case 'admin':
+      return '/admin'
+    case 'faculty':
+      return '/dashboard'
+    case 'student':
+    default:
+      return '/dashboard'
+  }
+}
+
+export function resolvePostLoginRoute(
+  role: AuthenticatedRole,
+  requestedFrom?: string | null,
+  targetDashboard?: string
+): string {
+  const defaultRoute = targetDashboard || getRoleDashboardRoute(role)
+  if (!requestedFrom || !requestedFrom.startsWith('/') || requestedFrom.startsWith('//')) {
+    return defaultRoute
+  }
+  if ((requestedFrom === '/admin' || requestedFrom.startsWith('/admin/')) && role !== 'admin') {
+    return defaultRoute
+  }
+  if (requestedFrom === '/signin' || requestedFrom === '/signup') {
+    return defaultRoute
+  }
+  return requestedFrom
 }
 
 export const authService = {
