@@ -14,9 +14,17 @@ import {
   Layers,
   Archive,
   GraduationCap,
+  ShieldCheck,
+  Lock,
+  GitBranch,
+  ExternalLink,
+  Globe,
+  AlertTriangle,
+  Code2,
 } from 'lucide-react'
 import type { Project } from '../types/project'
 import { getAvatarFallback, getProjectCoverFallback } from '../utils/visualFallbacks'
+import { RepositoryAssetImage } from './common/RepositoryAssetImage'
 
 interface ExploreProjectCardProps {
   project: Project
@@ -36,20 +44,31 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
   onToggleBookmark,
 }) => {
   const rawVerification = (project as any).verificationStatus
+  const isExternal = project.externalAttribution?.isExternal === true
+  const isAdminPublished = project.originType === 'ADMIN_PUBLISHED' && !isExternal
   const isVerified =
+    isExternal ||
+    isAdminPublished ||
     rawVerification === 'VERIFIED_HISTORICAL' ||
     rawVerification === 'FACULTY_APPROVED' ||
     project.approvalStatus === 'Faculty Approved'
 
-  const verificationLabel =
-    rawVerification === 'VERIFIED_HISTORICAL'
-      ? 'Verified Archive'
-      : rawVerification === 'FACULTY_APPROVED' || project.approvalStatus === 'Faculty Approved'
-      ? 'Faculty Approved'
-      : project.approvalStatus || 'Pending Review'
+  const verificationLabel = isExternal
+    ? 'External / Open-Source'
+    : isAdminPublished
+    ? 'Admin Published'
+    : rawVerification === 'VERIFIED_HISTORICAL'
+    ? 'Verified Archive'
+    : rawVerification === 'FACULTY_APPROVED' || project.approvalStatus === 'Faculty Approved'
+    ? 'Faculty Approved'
+    : project.approvalStatus || 'Pending Review'
 
   const sourceLabel = isSampleCatalog
     ? 'Sample Preview'
+    : isExternal
+    ? 'Open-Source Reference'
+    : isAdminPublished
+    ? 'Official Release'
     : (project as any).sourceType === 'ADMIN_IMPORTED_HISTORICAL'
     ? 'Historical Archive'
     : (project as any).sourceType === 'STUDENT_SUBMISSION'
@@ -73,15 +92,12 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
           to={`/explore-projects/${project.id}`}
           className="block relative w-full h-40 sm:h-44 overflow-hidden bg-slate-100 dark:bg-zinc-900 cursor-pointer"
         >
-          <img
+          <RepositoryAssetImage
             src={project.coverImage}
+            fallbackSrc={getProjectCoverFallback(project.title, project.category)}
             alt={project.title}
             className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
             loading="lazy"
-            onError={(e) => {
-              e.currentTarget.onerror = null
-              e.currentTarget.src = getProjectCoverFallback(project.title, project.category)
-            }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent" />
 
@@ -96,12 +112,16 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
             className={`absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full backdrop-blur-sm text-[11px] font-semibold shadow-xs ${
               isSampleCatalog
                 ? 'bg-amber-500/90 text-white'
+                : isExternal
+                ? 'bg-indigo-600/90 text-white border border-indigo-300/30'
                 : isVerified
                 ? 'bg-emerald-600/90 text-white'
                 : 'bg-slate-800/90 text-slate-100 border border-white/15'
             }`}
           >
-            {isVerified ? (
+            {isExternal ? (
+              <GitBranch className="w-3 h-3 shrink-0" />
+            ) : isVerified ? (
               <CheckCircle2 className="w-3 h-3 shrink-0" />
             ) : (
               <Clock className="w-3 h-3 shrink-0" />
@@ -119,8 +139,21 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
               <span className="truncate">{project.category}</span>
             </span>
 
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400 shrink-0">
-              {(project as any).sourceType === 'ADMIN_IMPORTED_HISTORICAL' ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400 shrink-0">
+              {project.visibility === 'AUTHENTICATED_ONLY' && (
+                <span
+                  title="Visible to authenticated campus users"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-semibold"
+                >
+                  <Lock className="w-2.5 h-2.5" />
+                  <span>Campus Only</span>
+                </span>
+              )}
+              {isExternal ? (
+                <GitBranch className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
+              ) : isAdminPublished ? (
+                <ShieldCheck className="w-3 h-3 text-[#6658FF] dark:text-[#9D95FF]" />
+              ) : (project as any).sourceType === 'ADMIN_IMPORTED_HISTORICAL' ? (
                 <Archive className="w-3 h-3 text-slate-400 dark:text-zinc-500" />
               ) : (
                 <GraduationCap className="w-3 h-3 text-slate-400 dark:text-zinc-500" />
@@ -129,7 +162,7 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
             </span>
           </div>
 
-          {/* Title & Department */}
+          {/* Title & Attribution/Department */}
           <Link to={`/explore-projects/${project.id}`} className="block">
             <h3 className="text-base font-semibold text-slate-900 dark:text-zinc-50 tracking-tight leading-snug group-hover:text-[#5B4DF5] dark:group-hover:text-[#A59EFF] transition-colors line-clamp-2">
               {project.title}
@@ -137,8 +170,33 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
           </Link>
 
           <p className="mt-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400 truncate">
-            {project.department}
+            {isExternal && project.externalAttribution
+              ? `By ${project.externalAttribution.originalAuthor}${
+                  project.externalAttribution.originalAuthorHandle
+                    ? ` (@${project.externalAttribution.originalAuthorHandle.replace(/^@/, '')})`
+                    : ''
+                } · Not by CampusProjectHub`
+              : project.department}
           </p>
+
+          {isExternal && project.externalAttribution && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {project.externalAttribution.licenseStatus === 'VERIFIED' ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-[10px] font-semibold">
+                  <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                  <span>{project.externalAttribution.licenseName}</span>
+                </span>
+              ) : (
+                <span
+                  title={project.externalAttribution.licenseNotes || 'License unverified — flagged for review'}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-[10px] font-semibold"
+                >
+                  <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                  <span>License Review Required</span>
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Short Description */}
           <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-zinc-400 font-normal leading-relaxed line-clamp-2">
@@ -161,6 +219,44 @@ export const ExploreProjectCard: React.FC<ExploreProjectCardProps> = ({
                   +{project.technologies.length - 4}
                 </span>
               )}
+            </div>
+          )}
+
+          {/* Separate GitHub Repository & Live Demo Buttons */}
+          {(project.githubUrl || project.liveDemoUrl || (isExternal && project.externalAttribution?.liveDemoStatus === 'UNAVAILABLE')) && (
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-zinc-800/80 flex flex-wrap items-center gap-2">
+              {project.githubUrl && (
+                <a
+                  href={project.githubUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-[#6658FF]/50 hover:text-[#5B4DF5] dark:hover:text-[#A59EFF] transition-colors"
+                >
+                  <Code2 className="w-3 h-3 shrink-0" />
+                  <span>GitHub Repository</span>
+                  <ExternalLink className="w-2.5 h-2.5 opacity-65 shrink-0" />
+                </a>
+              )}
+              {project.liveDemoUrl ? (
+                <a
+                  href={project.liveDemoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#6658FF]/10 dark:bg-[#7C70FF]/20 border border-[#6658FF]/25 dark:border-[#7C70FF]/30 text-[11px] font-semibold text-[#5B4DF5] dark:text-[#B8B2FF] hover:bg-[#6658FF]/15 transition-colors"
+                >
+                  <Globe className="w-3 h-3 shrink-0" />
+                  <span>Live Demo</span>
+                  <ExternalLink className="w-2.5 h-2.5 opacity-75 shrink-0" />
+                </a>
+              ) : isExternal ? (
+                <span
+                  title={project.externalAttribution?.liveDemoNotes || 'Live demo unavailable'}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-700/70 text-[11px] font-medium text-slate-500 dark:text-zinc-400"
+                >
+                  <Globe className="w-3 h-3 opacity-55 shrink-0" />
+                  <span>Demo Unavailable</span>
+                </span>
+              ) : null}
             </div>
           )}
         </div>

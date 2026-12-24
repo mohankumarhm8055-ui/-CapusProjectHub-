@@ -227,10 +227,20 @@ export const ProjectContextPanel: React.FC<ProjectContextPanelProps> = ({
                     Guide: {bundle.project.facultyGuide?.name || 'Unassigned'}
                   </span>
                   <Link
-                    to={`/workspace?projectId=${encodeURIComponent(bundle.project.id)}`}
+                    to={
+                      bundle.project.publicationStatus === 'PUBLISHED' &&
+                      !workspaces.some((w) => w.projectId === bundle.project.id)
+                        ? `/explore-projects/${encodeURIComponent(bundle.project.id)}`
+                        : `/workspace?projectId=${encodeURIComponent(bundle.project.id)}`
+                    }
                     className="inline-flex items-center gap-1 text-[#6658FF] dark:text-indigo-400 font-medium hover:underline shrink-0"
                   >
-                    <span>Open</span>
+                    <span>
+                      {bundle.project.publicationStatus === 'PUBLISHED' &&
+                      !workspaces.some((w) => w.projectId === bundle.project.id)
+                        ? 'View Dossier'
+                        : 'Open'}
+                    </span>
                     <ExternalLink className="w-3 h-3" />
                   </Link>
                 </div>
@@ -357,23 +367,44 @@ export const ProjectContextPanel: React.FC<ProjectContextPanelProps> = ({
               {/* Contextual Mentor Actions */}
               <div className="pt-1 space-y-1.5">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
-                  Quick Workspace Prompts
+                  Quick Engineering Prompts
                 </p>
                 <div className="grid grid-cols-1 gap-1.5">
-                  {[
-                    {
-                      label: 'Review my development progress',
-                      prompt: 'Review my development progress based on my linked project workspace tasks and milestones.',
-                    },
-                    {
-                      label: 'Identify project risks & blockers',
-                      prompt: 'Identify project risks and current blockers across my tasks, milestones, and technical scope.',
-                    },
-                    {
-                      label: 'Recommend next development steps',
-                      prompt: 'Recommend the next development steps I should execute now to stay on track for my next milestone.',
-                    },
-                  ].map((item) => (
+                  {(bundle.project.publicationStatus === 'PUBLISHED' &&
+                  !workspaces.some((w) => w.projectId === bundle.project.id)
+                    ? [
+                        {
+                          label: 'Explain architecture & modules',
+                          prompt: 'Explain the system architecture, modules, and end-to-end workflow of this project.',
+                        },
+                        {
+                          label: 'Database design & setup guide',
+                          prompt: 'Explain the database design and how to install and run this project locally.',
+                        },
+                        {
+                          label: 'Improvements & viva questions',
+                          prompt: 'What improvements can be made to this project, and what viva questions should I prepare?',
+                        },
+                      ]
+                    : [
+                        {
+                          label: 'Review my development progress',
+                          prompt: 'Review my development progress based on my linked project workspace tasks and milestones.',
+                        },
+                        {
+                          label: 'Explain architecture & database design',
+                          prompt: 'Explain our system architecture, module workflow, and recommended database design.',
+                        },
+                        {
+                          label: 'Identify project risks & next steps',
+                          prompt: 'Identify project risks and recommend the next development steps for our current milestone.',
+                        },
+                        {
+                          label: 'Security & viva preparation',
+                          prompt: 'What security checks, testing cases, and viva questions should we prepare for this project?',
+                        },
+                      ]
+                  ).map((item) => (
                     <button
                       key={item.label}
                       type="button"

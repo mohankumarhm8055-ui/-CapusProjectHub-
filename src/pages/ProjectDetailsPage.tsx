@@ -22,7 +22,10 @@ import {
   ArrowLeft,
   GraduationCap,
   GitFork,
+  ShieldCheck,
+  Lock,
 } from 'lucide-react'
+import { RepositoryAssetImage } from '../components/common/RepositoryAssetImage'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
 import TeamModal from '../components/TeamModal'
@@ -107,11 +110,18 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
         const adapted: any = {
           id: repo.id,
           title: repo.title,
+          subtitle: repo.subtitle,
+          displayType: repo.displayType,
+          originType: repo.originType,
+          visibility: repo.visibility,
+          externalAttribution: repo.externalAttribution,
           slug: repo.slug,
-          description: repo.abstract || repo.problemStatement,
+          description: repo.subtitle || repo.abstract || repo.problemStatement,
           abstract: repo.abstract,
           problemStatement: repo.problemStatement,
           objectives: repo.objectives || [],
+          features: repo.features || [],
+          expectedOutcomes: repo.expectedOutcomes || [],
           proposedSolution: repo.proposedSolution || repo.solution || '',
           coverImage: repo.screenshots?.[0]?.url
             ? resolveBackendAssetUrl(repo.screenshots[0].url)
@@ -126,7 +136,10 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
           academicYear: repo.academicYear,
           difficulty: 'Intermediate',
           status: repo.reviewStatus === 'APPROVED' ? 'Completed' : 'Under Review',
-          technologies: (repo.technologyStack || []).map((t) => ({ name: t.name, category: 'Frontend' })),
+          technologies: (repo.technologyStack || []).map((t) => ({
+            name: t.name,
+            category: t.category || 'Technologies & Tools',
+          })),
           requirements: {
             hardware: [],
             software: [],
@@ -155,7 +168,10 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
           backendDeploymentUrl: repo.backendDeploymentUrl,
           documentationUrl: repo.documentationUrl,
           videoUrl: repo.videoUrl,
-          learningOutcomes: repo.learningOutcomes || [],
+          learningOutcomes:
+            repo.learningOutcomes && repo.learningOutcomes.length > 0
+              ? repo.learningOutcomes
+              : repo.expectedOutcomes || [],
           futureEnhancements: repo.futureEnhancements || [],
           challenges: repo.challenges || [],
           teamMembers: (repo.teamMembers || []).map((m, idx) => ({
@@ -216,6 +232,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                     coverImage: p.screenshots?.[0]?.url
                       ? resolveBackendAssetUrl(p.screenshots[0].url)
                       : getProjectCoverFallback(p.title, p.category || p.department),
+                    externalAttribution: p.externalAttribution,
                     technologies: (p.technologyStack || []).map((t) => ({ name: t.name, category: 'Frontend' as const })),
                   }))
                 )
@@ -365,14 +382,66 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 <span>Difficulty: {project.difficulty}</span>
               </span>
 
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{project.approvalStatus}</span>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-medium border ${
+                  project.externalAttribution?.isExternal
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    : project.originType === 'ADMIN_PUBLISHED' || project.approvalStatus === 'Faculty Approved'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {project.externalAttribution?.isExternal ? (
+                  <GitFork className="w-3.5 h-3.5 text-indigo-600" />
+                ) : project.originType === 'ADMIN_PUBLISHED' ? (
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                )}
+                <span>
+                  {project.externalAttribution?.isExternal
+                    ? 'External / Open-Source'
+                    : project.originType === 'ADMIN_PUBLISHED'
+                    ? 'Admin Published'
+                    : project.approvalStatus}
+                </span>
               </span>
+
+              {project.externalAttribution?.isExternal && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-medium border ${
+                    project.externalAttribution.licenseStatus === 'VERIFIED'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {project.externalAttribution.licenseStatus === 'VERIFIED' ? (
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="w-3 h-3 text-amber-600" />
+                  )}
+                  <span>
+                    {project.externalAttribution.licenseStatus === 'VERIFIED'
+                      ? `License: ${project.externalAttribution.licenseName}`
+                      : 'License Unverified — Review Required'}
+                  </span>
+                </span>
+              )}
+
+              {project.visibility === 'AUTHENTICATED_ONLY' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                  <Lock className="w-3 h-3" />
+                  <span>Campus Only</span>
+                </span>
+              )}
 
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                 <Sparkles className="w-3 h-3 text-indigo-500" />
-                {project.sourceType === 'ADMIN_IMPORTED_HISTORICAL'
+                {project.externalAttribution?.isExternal
+                  ? 'Open-Source Curation'
+                  : project.originType === 'ADMIN_PUBLISHED'
+                  ? 'Official Release'
+                  : project.sourceType === 'ADMIN_IMPORTED_HISTORICAL'
                   ? 'Historical Archive'
                   : project.sourceType === 'STUDENT_SUBMISSION'
                   ? 'Student Capstone'
@@ -387,7 +456,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
               </h1>
 
               <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-center shrink-0">
-                {!isDemoProject && publicContinuity && (
+                {!isDemoProject && !project.externalAttribution?.isExternal && publicContinuity && (
                   <button
                     type="button"
                     onClick={() => {
@@ -452,16 +521,26 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                   </div>
                   <div className="text-left">
                     <p className="text-xs font-bold text-[#0B192C] group-hover:text-[#6658FF] transition-colors flex items-center gap-1">
-                      <span>{project.teamMembers.length} Team Members</span>
+                      <span>
+                        {project.externalAttribution?.isExternal
+                          ? 'Original Creator'
+                          : `${project.teamMembers.length} Team Members`}
+                      </span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </p>
                     <p className="text-[11px] text-slate-500 font-medium">
-                      Leader: {project.teamMembers[0]?.name}
+                      {project.externalAttribution?.isExternal
+                        ? `${project.externalAttribution.originalAuthor}${
+                            project.externalAttribution.originalAuthorHandle
+                              ? ` (@${project.externalAttribution.originalAuthorHandle.replace(/^@/, '')})`
+                              : ''
+                          }`
+                        : `Leader: ${project.teamMembers[0]?.name}`}
                     </p>
                   </div>
                 </button>
 
-                {/* Faculty Guide Pill */}
+                {/* Faculty Guide / Curator Pill */}
                 <div className="hidden sm:flex items-center gap-2.5 pl-4 border-l border-slate-200">
                   <img
                     src={project.facultyGuide.profileImage}
@@ -470,7 +549,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                   />
                   <div className="text-left text-xs">
                     <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                      Faculty Guide
+                      {project.externalAttribution?.isExternal ? 'Curated By (Admin)' : 'Faculty Guide'}
                     </span>
                     <span className="font-bold text-[#0B192C]">
                       {project.facultyGuide.name}
@@ -489,7 +568,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-slate-800 bg-white border border-slate-200 shadow-xs hover:border-slate-400 transition-colors"
                   >
                     <GithubIcon className="w-4 h-4" />
-                    <span>View Repository</span>
+                    <span>GitHub Repository</span>
                     <ExternalLink className="w-3 h-3 text-slate-400" />
                   </a>
                 ) : (
@@ -511,9 +590,12 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                     <ExternalLink className="w-3 h-3 text-white/80" />
                   </a>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200/60 cursor-not-allowed">
+                  <span
+                    title={project.externalAttribution?.liveDemoNotes || 'No verified live demo URL is available'}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200/60 cursor-not-allowed"
+                  >
                     <Globe className="w-3.5 h-3.5 opacity-50" />
-                    <span>Demo Link N/A</span>
+                    <span>{project.externalAttribution?.isExternal ? 'Live Demo Unavailable' : 'Demo Link N/A'}</span>
                   </span>
                 )}
 
@@ -529,12 +611,22 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                     <ExternalLink className="w-3 h-3 text-emerald-600" />
                   </a>
                 )}
+
+                {!isDemoProject && (
+                  <Link
+                    to={`/ai-mentor?projectId=${encodeURIComponent(project.id)}`}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-[#6658FF] dark:text-indigo-300 bg-[#6658FF]/8 hover:bg-[#6658FF]/15 border border-[#6658FF]/25 transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Ask AI Mentor</span>
+                  </Link>
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Provenance Callout Banner: differentiate illustrative demo vs verified institutional repository records */}
+        {/* Provenance Callout Banner: differentiate illustrative demo, external open-source curations, vs institutional repository records */}
         {isDemoProject ? (
           <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 pt-6">
             <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-start gap-3 text-xs sm:text-sm text-amber-900 leading-relaxed font-medium">
@@ -544,12 +636,54 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
               </p>
             </div>
           </div>
+        ) : project.externalAttribution?.isExternal ? (
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 pt-6 space-y-3">
+            <div className="p-4 rounded-2xl bg-indigo-50/75 border border-indigo-200/90 flex items-start gap-3 text-xs text-indigo-950 leading-relaxed font-medium">
+              <GitFork className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p>
+                  <strong>External / Open-Source Attribution:</strong>{' '}
+                  {project.externalAttribution.attributionNotice ||
+                    `Originally created by ${project.externalAttribution.originalAuthor}. Curated into CampusProjectHub for academic reference; not developed by CampusProjectHub.`}
+                </p>
+                {project.externalAttribution.liveDemoNotes && !project.liveDemoUrl && (
+                  <p className="text-slate-700">
+                    <strong>Live Demo Status:</strong> {project.externalAttribution.liveDemoNotes}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {project.externalAttribution.licenseStatus !== 'VERIFIED' ? (
+              <div className="p-3.5 rounded-2xl bg-amber-50/85 border border-amber-200/90 flex items-start gap-3 text-xs text-amber-950 font-medium">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p>
+                  <strong>Flagged for License Review:</strong>{' '}
+                  {project.externalAttribution.licenseNotes ||
+                    'No verified SPDX license file was found in the upstream repository. Review terms or contact the original author before reusing.'}
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-2xl bg-emerald-50/75 border border-emerald-200/90 flex items-center gap-3 text-xs text-emerald-950 font-medium">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <p>
+                  <strong>Verified License ({project.externalAttribution.licenseName}):</strong>{' '}
+                  {project.externalAttribution.licenseNotes}
+                </p>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 pt-6">
             <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 flex items-center gap-3 text-xs text-emerald-900 font-medium">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <p>
-                <strong>Verified Institutional Record:</strong> Published capstone record stored in the CampusProjectHub repository with private student contact info protected.
+                <strong>
+                  {project.originType === 'ADMIN_PUBLISHED'
+                    ? 'Admin Published Record:'
+                    : 'Verified Institutional Record:'}
+                </strong>{' '}
+                Published project record stored in the CampusProjectHub repository with private student contact info protected.
               </p>
             </div>
           </div>
@@ -588,14 +722,12 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                   }}
                   className="relative w-full h-72 sm:h-96 rounded-2xl overflow-hidden bg-slate-900 cursor-pointer group shadow-sm"
                 >
-                  <img
+                  <RepositoryAssetImage
                     src={project.screenshots[0]?.url || project.coverImage}
+                    fallbackSrc={getProjectCoverFallback(project.title, project.category)}
                     alt={project.screenshots[0]?.caption || project.title}
                     className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null
-                      e.currentTarget.src = getProjectCoverFallback(project.title, project.category)
-                    }}
+                    loading="eager"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
                   <div className="absolute bottom-4 left-4 right-4 text-white text-xs sm:text-sm font-medium">
@@ -620,14 +752,11 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                           idx === 0 ? 'border-[#6658FF]' : 'border-transparent'
                         }`}
                       >
-                        <img
+                        <RepositoryAssetImage
                           src={s.url}
+                          fallbackSrc={getProjectCoverFallback(project.title, project.category)}
                           alt={s.caption}
                           className="w-full h-full object-cover"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null
-                            e.currentTarget.src = getProjectCoverFallback(project.title, project.category)
-                          }}
                         />
                         <div className="absolute inset-0 bg-black/20 hover:bg-transparent transition-colors" />
                       </div>
@@ -670,24 +799,47 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                   </p>
                 </div>
 
+                {/* Key Features */}
+                {project.features && project.features.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#6658FF]" />
+                      <span>Key Features</span>
+                    </h4>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {project.features.map((feat, i) => (
+                        <li
+                          key={i}
+                          className="flex items-start gap-2 p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/60 text-xs sm:text-sm text-slate-700"
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-[#6658FF] shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {/* Project Objectives */}
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-                    <Target className="w-4 h-4 text-emerald-600" />
-                    <span>Project Objectives</span>
-                  </h4>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {project.objectives.map((obj, i) => (
-                      <li
-                        key={i}
-                        className="flex items-start gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs sm:text-sm text-slate-700"
-                      >
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                        <span>{obj}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                {project.objectives.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                      <Target className="w-4 h-4 text-emerald-600" />
+                      <span>Project Objectives</span>
+                    </h4>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {project.objectives.map((obj, i) => (
+                        <li
+                          key={i}
+                          className="flex items-start gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs sm:text-sm text-slate-700"
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <span>{obj}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               {/* Section F: Project Requirements & Setup */}
@@ -759,33 +911,37 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 </h3>
 
                 <div className="space-y-4">
-                  <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                      Key Learning Outcomes
-                    </h4>
-                    <ul className="space-y-1.5">
-                      {project.learningOutcomes.map((lo, i) => (
-                        <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700">
-                          <CheckCircle2 className="w-4 h-4 text-[#6658FF] shrink-0 mt-0.5" />
-                          <span>{lo}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  {project.learningOutcomes.length > 0 && (
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                        Project &amp; Learning Outcomes
+                      </h4>
+                      <ul className="space-y-1.5">
+                        {project.learningOutcomes.map((lo, i) => (
+                          <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700">
+                            <CheckCircle2 className="w-4 h-4 text-[#6658FF] shrink-0 mt-0.5" />
+                            <span>{lo}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
-                  <div className="pt-4 border-t border-slate-100">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                      Future Enhancements
-                    </h4>
-                    <ul className="space-y-1.5">
-                      {project.futureEnhancements.map((fe, i) => (
-                        <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700">
-                          <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                          <span>{fe}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  {project.futureEnhancements.length > 0 && (
+                    <div className={project.learningOutcomes.length > 0 ? 'pt-4 border-t border-slate-100' : ''}>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                        Future Enhancements
+                      </h4>
+                      <ul className="space-y-1.5">
+                        {project.futureEnhancements.map((fe, i) => (
+                          <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700">
+                            <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                            <span>{fe}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   <div className="pt-4 border-t border-slate-100">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
@@ -859,18 +1015,22 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 </div>
               </div>
 
-              {/* Section C: Team Profile Card */}
+              {/* Section C: Team / Creator Attribution Card */}
               <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-[0_4px_20px_rgba(0,0,0,0.03)] space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-[#0B192C] flex items-center gap-2">
                     <Users className="w-4 h-4 text-[#6658FF]" />
-                    <span>Project Team ({project.teamMembers.length})</span>
+                    <span>
+                      {project.externalAttribution?.isExternal
+                        ? `Original Creator (${project.teamMembers.length})`
+                        : `Project Team (${project.teamMembers.length})`}
+                    </span>
                   </h3>
                   <button
                     onClick={() => setTeamModalOpen(true)}
                     className="text-xs font-bold text-[#6658FF] hover:underline cursor-pointer"
                   >
-                    View All Roles
+                    {project.externalAttribution?.isExternal ? 'Attribution Details' : 'View All Roles'}
                   </button>
                 </div>
 
@@ -913,10 +1073,12 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 </button>
               </div>
 
-              {/* Section D: Faculty Guide Card */}
+              {/* Section D: Faculty Guide / Attribution Card */}
               <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-[0_4px_20px_rgba(0,0,0,0.03)] space-y-4">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Academic Mentorship
+                  {project.externalAttribution?.isExternal
+                    ? 'External Repository Curation'
+                    : 'Academic Mentorship'}
                 </span>
 
                 <div className="flex items-center gap-3.5">
@@ -939,10 +1101,22 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Evaluation Status:</span>
+                  <span className="text-slate-500">
+                    {project.externalAttribution?.isExternal ? 'Source Type:' : 'Evaluation Status:'}
+                  </span>
                   <span className="font-bold text-emerald-600 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {project.approvalStatus}
+                    {project.externalAttribution?.isExternal ? (
+                      <GitFork className="w-3.5 h-3.5 text-indigo-600" />
+                    ) : project.originType === 'ADMIN_PUBLISHED' ? (
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    {project.externalAttribution?.isExternal
+                      ? 'External / Open-Source'
+                      : project.originType === 'ADMIN_PUBLISHED'
+                      ? 'Admin Published'
+                      : project.approvalStatus}
                   </span>
                 </div>
               </div>
@@ -1022,6 +1196,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsPageProps> = ({
         onClose={() => setTeamModalOpen(false)}
         projectTitle={project.title}
         projectId={project.id || project.slug}
+        isExternal={project.externalAttribution?.isExternal === true}
       />
 
       {/* Idea Similarity Modal */}

@@ -67,6 +67,7 @@ export interface SearchFilters {
   naturalLanguage?: boolean
   sortBy?: 'latest' | 'mostLiked' | 'mostDiscussed'
   bookmarkedByUserId?: string
+  includeRestrictedVisibility?: boolean
 }
 
 export interface PaginatedProjectsResult {
@@ -232,7 +233,9 @@ export class RepositorySearchService {
    * Paginated search repository with multi-dimensional filtering & ranking
    */
   async searchProjectsPaginated(filters: SearchFilters): Promise<PaginatedProjectsResult> {
-    const all = await ProjectRepository.getAllAccessible(filters.collegeId)
+    const all = await ProjectRepository.getAllAccessible(filters.collegeId, {
+      includeRestrictedVisibility: filters.includeRestrictedVisibility,
+    })
 
     let parsedKeywords: string[] = []
     let detectedTech: string | undefined = filters.technology
@@ -325,8 +328,13 @@ export class RepositorySearchService {
           (m) => m.name.toLowerCase().includes(q) || m.description.toLowerCase().includes(q)
         )
         const inTech = p.technologyStack.some((t) => t.name.toLowerCase().includes(q))
+        const inExternal =
+          (p.externalAttribution?.originalAuthor || '').toLowerCase().includes(q) ||
+          (p.externalAttribution?.originalAuthorHandle || '').toLowerCase().includes(q) ||
+          (p.externalAttribution?.licenseName || '').toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q)
 
-        if (inTitle || inAbstract || inProblem || inSolution || inFeatures || inModules || inTech) {
+        if (inTitle || inAbstract || inProblem || inSolution || inFeatures || inModules || inTech || inExternal) {
           return true
         }
 
@@ -432,9 +440,12 @@ export class RepositorySearchService {
       targetUsers?: string[]
       expectedOutcome?: string
       domain?: string
+      includeRestrictedVisibility?: boolean
     }
   ): Promise<ProjectMatchResult[]> {
-    const accessibleProjects = await ProjectRepository.getAllAccessible(collegeId)
+    const accessibleProjects = await ProjectRepository.getAllAccessible(collegeId, {
+      includeRestrictedVisibility: extraSignals?.includeRestrictedVisibility === true,
+    })
     const results: ProjectMatchResult[] = []
 
     const combinedStudentText = [

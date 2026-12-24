@@ -34,9 +34,15 @@ const CATEGORIES = [
   'All Projects',
   'Artificial Intelligence',
   'Machine Learning',
-  'Web Development',
+  'Deep Learning',
+  'NLP',
   'Data Science',
+  'Data Analytics',
+  'Web Development',
   'Full Stack Development',
+  'Cybersecurity',
+  'IoT & Embedded Systems',
+  'Mobile Application',
 ] as const
 
 const DEPARTMENTS = [
@@ -48,7 +54,7 @@ const DEPARTMENTS = [
   'Electronics and Communication Engineering',
 ] as const
 
-const ACADEMIC_YEARS = ['All Years', '2025–26', '2024–25', '2023-2024'] as const
+const ACADEMIC_YEARS = ['All Years', '2026–27', '2025–26', '2024–25', '2023-2024'] as const
 
 const NATURAL_LANGUAGE_SUGGESTIONS = [
   'Projects developed using machine learning',
@@ -69,6 +75,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('All Projects')
   const [selectedDepartment, setSelectedDepartment] = useState<string>('All Departments')
   const [selectedYear, setSelectedYear] = useState<string>('All Years')
+  const [selectedTechnology, setSelectedTechnology] = useState<string>('')
   const [selectedSourceType, setSelectedSourceType] = useState<string>('All Sources')
   const [approvedOnly, setApprovedOnly] = useState(false)
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false)
@@ -140,6 +147,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
           query: searchQuery.trim() || undefined,
           department: selectedDepartment !== 'All Departments' ? selectedDepartment : undefined,
           academicYear: selectedYear !== 'All Years' ? selectedYear : undefined,
+          technology: selectedTechnology.trim() || undefined,
           category: selectedCategory !== 'All Projects' ? selectedCategory : undefined,
           sourceType:
             selectedSourceType === 'Historical Archives'
@@ -191,6 +199,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     selectedCategory,
     selectedDepartment,
     selectedYear,
+    selectedTechnology,
     selectedSourceType,
     approvedOnly,
     bookmarkedOnly,
@@ -209,11 +218,18 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
       mapped = liveProjects.map((p) => ({
         id: p.id,
         title: p.title,
+        subtitle: p.subtitle,
+        displayType: p.displayType,
+        originType: p.originType,
+        visibility: p.visibility,
+        externalAttribution: p.externalAttribution,
         slug: p.slug,
-        description: p.abstract || p.problemStatement,
+        description: p.subtitle || p.abstract || p.problemStatement,
         abstract: p.abstract,
         problemStatement: p.problemStatement,
         objectives: p.objectives || [],
+        features: p.features || [],
+        expectedOutcomes: p.expectedOutcomes || p.learningOutcomes || [],
         proposedSolution: p.proposedSolution || p.solution || '',
         coverImage: p.screenshots?.[0]?.url
           ? resolveBackendAssetUrl(p.screenshots[0].url)
@@ -228,7 +244,10 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
         academicYear: p.academicYear,
         difficulty: 'Intermediate' as ProjectDifficulty,
         status: p.reviewStatus === 'APPROVED' ? 'Completed' : 'Under Review',
-        technologies: (p.technologyStack || []).map((t) => ({ name: t.name, category: 'Frontend' as const })),
+        technologies: (p.technologyStack || []).map((t) => ({
+          name: t.name,
+          category: (t.category || 'Technologies & Tools') as any,
+        })),
         requirements: {
           hardware: [],
           software: [],
@@ -286,6 +305,14 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
         if (selectedCategory !== 'All Projects' && p.category !== selectedCategory) return false
         if (selectedDepartment !== 'All Departments' && p.department !== selectedDepartment) return false
         if (selectedYear !== 'All Years' && p.academicYear !== selectedYear) return false
+        if (
+          selectedTechnology.trim() &&
+          !p.technologies.some((t) =>
+            t.name.toLowerCase().includes(selectedTechnology.trim().toLowerCase())
+          )
+        ) {
+          return false
+        }
         if (approvedOnly && p.approvalStatus !== 'Faculty Approved') return false
         const query = searchQuery.trim().toLowerCase()
         if (query) {
@@ -314,6 +341,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     selectedCategory,
     selectedDepartment,
     selectedYear,
+    selectedTechnology,
     approvedOnly,
     searchQuery,
     sortBy,
@@ -324,6 +352,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
     setSelectedCategory('All Projects')
     setSelectedDepartment('All Departments')
     setSelectedYear('All Years')
+    setSelectedTechnology('')
     setSelectedSourceType('All Sources')
     setApprovedOnly(false)
     setBookmarkedOnly(false)
@@ -334,6 +363,7 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
   const activeAdvancedCount =
     (selectedDepartment !== 'All Departments' ? 1 : 0) +
     (selectedYear !== 'All Years' ? 1 : 0) +
+    (selectedTechnology.trim() ? 1 : 0) +
     (selectedSourceType !== 'All Sources' ? 1 : 0) +
     (approvedOnly ? 1 : 0) +
     (bookmarkedOnly ? 1 : 0)
@@ -570,6 +600,26 @@ export const ExploreProjectsPage: React.FC<ExploreProjectsPageProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="explore-filter-tech"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1.5"
+                  >
+                    Technology / Tool
+                  </label>
+                  <input
+                    id="explore-filter-tech"
+                    type="text"
+                    value={selectedTechnology}
+                    onChange={(e) => {
+                      setSelectedTechnology(e.target.value)
+                      setCurrentPage(1)
+                    }}
+                    placeholder="e.g. React, Python, MongoDB"
+                    className={selectControlClass}
+                  />
                 </div>
 
                 <div>

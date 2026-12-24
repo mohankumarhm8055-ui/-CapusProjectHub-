@@ -217,7 +217,7 @@ const EvidenceFileRecordSchema = new Schema<EvidenceFileRecordDocument>(
     revisionNumber: { type: Number, required: true },
     sourceKind: {
       type: String,
-      enum: ['ACTIVITY_SUBMISSION', 'WEEKLY_REPORT', 'FINAL_DELIVERABLE'],
+      enum: ['ACTIVITY_SUBMISSION', 'WEEKLY_REPORT', 'FINAL_DELIVERABLE', 'ADMIN_REPOSITORY_ASSET'],
       default: 'ACTIVITY_SUBMISSION',
     },
     submissionScope: {
@@ -531,5 +531,21 @@ export const ActivitySubmissionRepository = {
     }
     assertPersistenceAvailable('evidence file records')
     return inMemoryEvidenceFileStore.find((f) => f.fileId === fileId) || null
+  },
+
+  async attachFileRecordToProject(fileId: string, projectId: string): Promise<IEvidenceFileRecord | null> {
+    if (isMongoConnected()) {
+      const doc = await MongoEvidenceFileRecordModel.findOneAndUpdate(
+        { fileId },
+        { $set: { projectId } },
+        { new: true }
+      )
+      return doc ? mapFileRecord(doc) : null
+    }
+    assertPersistenceAvailable('evidence file records')
+    const idx = inMemoryEvidenceFileStore.findIndex((f) => f.fileId === fileId)
+    if (idx === -1) return null
+    inMemoryEvidenceFileStore[idx] = { ...inMemoryEvidenceFileStore[idx], projectId }
+    return inMemoryEvidenceFileStore[idx]
   },
 }

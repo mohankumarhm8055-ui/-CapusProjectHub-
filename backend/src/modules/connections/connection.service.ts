@@ -15,6 +15,7 @@ import {
   MongoConnectionModel,
   MongoMessageModel,
   MongoNotificationModel,
+  OFFICIAL_MENTOR_DIRECTORY_ORDER,
   inMemoryProfileStore,
   inMemoryConnectionStore,
   inMemoryMessageStore,
@@ -123,7 +124,9 @@ export class ConnectionService {
     let rawProfiles: IStudentProfile[] = []
 
     if (isMongoConnected()) {
-      const docs = await MongoProfileModel.find({ isAvailableForMentoring: true }).lean()
+      const docs = await MongoProfileModel.find({ isAvailableForMentoring: true })
+        .sort({ _id: 1 })
+        .lean()
       rawProfiles = docs.map((doc: any) => ({
         studentId: doc.studentId,
         displayName: doc.displayName,
@@ -141,6 +144,16 @@ export class ConnectionService {
       assertPersistenceAvailable('mentorship profiles')
       rawProfiles = await inMemoryProfileStore.findByQuery({ isAvailableForMentoring: true })
     }
+
+    const orderIndex = new Map(OFFICIAL_MENTOR_DIRECTORY_ORDER.map((id, idx) => [id, idx]))
+    rawProfiles.sort((a, b) => {
+      const idxA = orderIndex.get(a.studentId)
+      const idxB = orderIndex.get(b.studentId)
+      if (idxA !== undefined && idxB !== undefined) return idxA - idxB
+      if (idxA !== undefined) return -1
+      if (idxB !== undefined) return 1
+      return 0
+    })
 
     const q = filters?.search?.trim().toLowerCase()
     const dept = filters?.department?.trim().toLowerCase()

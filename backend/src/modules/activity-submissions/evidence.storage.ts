@@ -4,6 +4,7 @@ import path from 'node:path'
 import type { EvidenceCategory, IEvidenceFileMeta } from './submission.types.js'
 
 export const MAX_EVIDENCE_FILE_BYTES = 10 * 1024 * 1024 // 10 MB per file
+export const MAX_ADMIN_IMAGE_BYTES = 5 * 1024 * 1024 // 5 MB per admin repository thumbnail
 export const MAX_EVIDENCE_FILES_PER_SUBMISSION = 5
 
 const ALLOWED_EXTENSION_MAP: Record<
@@ -196,6 +197,71 @@ export async function persistPrivateEvidenceFile(params: {
     evidenceCategory: checked.evidenceCategory,
     uploadedByStudentId: params.studentId,
     uploadedByStudentName: params.studentName,
+    uploadedAt: new Date(),
+  }
+}
+
+export function validateAdminImageFile(file: ValidatedUploadInput): {
+  ext: string
+  safeName: string
+  canonicalMime: string
+  evidenceCategory: EvidenceCategory
+} {
+  if (!file.buffer || file.buffer.length === 0) {
+    throw Object.assign(new Error(`Uploaded image "${file.originalName}" is empty.`), {
+      statusCode: 400,
+      code: 'EMPTY_FILE',
+    })
+  }
+  if (file.buffer.length > MAX_ADMIN_IMAGE_BYTES) {
+    throw Object.assign(
+      new Error(`Image "${file.originalName}" exceeds the 5 MB maximum upload size limit.`),
+      { statusCode: 400, code: 'FILE_TOO_LARGE' }
+    )
+  }
+  const checked = validateEvidenceFile(file)
+  if (!['.png', '.jpg', '.jpeg', '.webp'].includes(checked.ext)) {
+    throw Object.assign(
+      new Error(`Unsupported thumbnail format "${checked.ext}". Upload a PNG, JPG, JPEG, or WEBP image.`),
+      { statusCode: 400, code: 'UNSUPPORTED_IMAGE_TYPE' }
+    )
+  }
+  return checked
+}
+
+export async function persistAdminProjectImage(params: {
+  adminId: string
+  adminName: string
+  file: ValidatedUploadInput
+}): Promise<IEvidenceFileMeta> {
+  const checked = validateAdminImageFile(params.file)
+  const fileId = crypto.randomUUID()
+  const storageKey = `admin-projects/${fileId}${checked.ext}`
+
+  const root = getPrivateEvidenceStorageRoot()
+  const targetPath = path.resolve(root, storageKey)
+  if (!targetPath.startsWith(path.resolve(root) + path.sep)) {
+    throw Object.assign(new Error('Invalid storage target path.'), {
+      statusCode: 400,
+      code: 'INVALID_STORAGE_PATH',
+    })
+  }
+
+  await fs.mkdir(path.dirname(targetPath), { recursive: true })
+  await fs.writeFile(targetPath, params.file.buffer)
+
+  const sha256 = crypto.createHash('sha256').update(params.file.buffer).digest('hex')
+
+  return {
+    fileId,
+    storageKey,
+    originalName: checked.safeName,
+    mimeType: checked.canonicalMime,
+    sizeBytes: params.file.buffer.length,
+    sha256,
+    evidenceCategory: 'IMAGE_EVIDENCE',
+    uploadedByStudentId: params.adminId,
+    uploadedByStudentName: params.adminName,
     uploadedAt: new Date(),
   }
 }

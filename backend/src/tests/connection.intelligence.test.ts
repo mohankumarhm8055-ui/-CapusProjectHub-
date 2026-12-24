@@ -492,4 +492,30 @@ describe('TASK 9 — Senior-Junior Connection Intelligence Test Suite', () => {
     assert.ok(turn.responseMarkdown.includes('Request Guidance'))
     assert.ok(Array.isArray(turn.suggestedFollowUps))
   })
+
+  test('19. Official mentor directory lists the 8 faculty mentor names in exact supplied order (preserving duplicates)', async () => {
+    const res = await fetch(`${baseUrl}/api/connections/mentors`, {
+      headers: juniorSam.headers,
+    })
+    assert.strictEqual(res.status, 200)
+    const json: any = await res.json()
+    assert.strictEqual(json.success, true)
+
+    const directoryMentors = (json.data as Array<{ studentId: string; displayName: string }>).filter((m) =>
+      m.studentId.startsWith('senior-')
+    )
+    assert.deepStrictEqual(
+      directoryMentors.map((m) => m.displayName),
+      [
+        'Prof. Madhu Malathy L',
+        'Prof. Ashwini C S',
+        'Prof. Shalini I S',
+        'Dr. Adarsh M J',
+        'Prof. Gagana Deepa J',
+        'Prof. Ashwini C S',
+        'Prof. Shekar H G',
+        'Prof. Shekar H G',
+      ]
+    )
+  })
 })

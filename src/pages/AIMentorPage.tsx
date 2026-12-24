@@ -35,6 +35,7 @@ import {
   type WorkspaceBundle,
   type WorkspaceSummaryCard,
 } from '../services/workspaceApiService'
+import { repositoryService } from '../services/repositoryService'
 import { RequestGuidanceModal } from '../components/connections/RequestGuidanceModal'
 import type { MessageFeedbackPayload, StoredFeedbackState } from '../components/ai-mentor/ChatMessage'
 import type {
@@ -105,8 +106,9 @@ export const AIMentorPage: React.FC = () => {
   const [contextPanelOpen, setContextPanelOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : false
   )
+  const urlProjectId = new URLSearchParams(location.search).get('projectId') || ''
   const [workspaces, setWorkspaces] = useState<WorkspaceSummaryCard[]>([])
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('')
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(urlProjectId)
   const [projectBundle, setProjectBundle] = useState<WorkspaceBundle | null>(null)
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false)
   const [workspaceContextError, setWorkspaceContextError] = useState<string | null>(null)
@@ -114,8 +116,17 @@ export const AIMentorPage: React.FC = () => {
   const stopGenerationRef = useRef(false)
   const abortControllerRef = useRef<AbortController | null>(null)
   const initialPromptHandledRef = useRef(false)
-  const restoredProjectIdRef = useRef<string | null>(null)
+  const restoredProjectIdRef = useRef<string | null>(urlProjectId || null)
   const workspacesRef = useRef<WorkspaceSummaryCard[]>([])
+
+  useEffect(() => {
+    const paramId = new URLSearchParams(location.search).get('projectId') || ''
+    if (paramId && paramId !== restoredProjectIdRef.current) {
+      restoredProjectIdRef.current = paramId
+      setSelectedProjectId(paramId)
+      setContextPanelOpen(true)
+    }
+  }, [location.search])
 
   const loadAuthorizedWorkspaces = async () => {
     if (!authService.getCurrentUser()) return
@@ -125,14 +136,13 @@ export const AIMentorPage: React.FC = () => {
       const list = await workspaceApiService.listMyWorkspaces()
       workspacesRef.current = list
       setWorkspaces(list)
-      if (list.length > 0) {
-        setSelectedProjectId((prev) => {
-          const restored = restoredProjectIdRef.current
-          if (restored && list.some((w) => w.projectId === restored)) {
-            return restored
-          }
-          return prev && list.some((w) => w.projectId === prev) ? prev : list[0].projectId
-        })
+      const explicitId = restoredProjectIdRef.current || new URLSearchParams(location.search).get('projectId')
+      if (explicitId) {
+        setSelectedProjectId(explicitId)
+      } else if (list.length > 0) {
+        setSelectedProjectId((prev) =>
+          prev && list.some((w) => w.projectId === prev) ? prev : list[0].projectId
+        )
       } else {
         setSelectedProjectId('')
         setProjectBundle(null)
@@ -163,6 +173,86 @@ export const AIMentorPage: React.FC = () => {
         const bundle = await workspaceApiService.getWorkspace(selectedProjectId)
         if (active) setProjectBundle(bundle)
       } catch (err: any) {
+        try {
+          const repoProj = await repositoryService.getProjectById(selectedProjectId)
+          if (active && repoProj) {
+            const techItems = Array.isArray(repoProj.technologyStack)
+              ? repoProj.technologyStack
+              : (repoProj.technologies || []).map((name) => ({ name }))
+            const dossierBundle: WorkspaceBundle = {
+              project: {
+                id: repoProj.id,
+                title: repoProj.title,
+                abstract: repoProj.abstract || '',
+                problemStatement: repoProj.problemStatement || repoProj.abstract || '',
+                objectives: repoProj.objectives || [],
+                scope: undefined,
+                features: repoProj.features || [],
+                technologyStack: techItems,
+                expectedOutcomes: undefined,
+                projectType: 'REPOSITORY_DOSSIER',
+                academicYear: repoProj.academicYear,
+                semester: repoProj.semester,
+                department: repoProj.department,
+                academicStatus: repoProj.publicationStatus || 'PUBLISHED',
+                publicationStatus: repoProj.publicationStatus || 'PUBLISHED',
+                githubUrl: repoProj.githubUrl,
+                demoUrl: repoProj.demoUrl,
+                backendDeploymentUrl: repoProj.backendDeploymentUrl,
+                documentationUrl: repoProj.documentationUrl,
+                facultyGuide: repoProj.facultyGuide,
+              },
+              proposal: null,
+              team: null,
+              schedule: null,
+              tasks: [],
+              discussions: [],
+              auditHistory: [],
+              learningConcepts: [],
+              progress: {
+                taskCompletionPercent: 0,
+                milestoneCompletionPercent: 0,
+                overallProgressPercent: 0,
+                academicStatus: repoProj.publicationStatus || 'PUBLISHED',
+                totalTasks: 0,
+                completedTasks: 0,
+                inProgressTasks: 0,
+                inReviewTasks: 0,
+                todoTasks: 0,
+                backlogTasks: 0,
+                blockedTasks: 0,
+                overdueTasks: 0,
+                upcomingDeadlines: [],
+                completedMilestones: 0,
+                totalMilestones: 0,
+                pendingReviews: 0,
+                health: 'ON_TRACK',
+                healthReasons: [],
+                recommendedNextAction: 'Ask architecture, database, setup, or viva questions about this published dossier.',
+              },
+            }
+            setProjectBundle(dossierBundle)
+            setWorkspaces((prev) => {
+              if (prev.some((w) => w.projectId === repoProj.id)) return prev
+              return [
+                ...prev,
+                {
+                  projectId: repoProj.id,
+                  title: `${repoProj.title} (Published)`,
+                  projectType: 'REPOSITORY_DOSSIER',
+                  academicStatus: repoProj.publicationStatus || 'PUBLISHED',
+                  publicationStatus: repoProj.publicationStatus || 'PUBLISHED',
+                  facultyGuideName: repoProj.facultyGuide?.name || 'Recorded Mentor',
+                  scheduleId: null,
+                  progress: dossierBundle.progress,
+                },
+              ]
+            })
+            return
+          }
+        } catch {
+          // Fall through to original workspace error if project is not publicly readable
+        }
         if (active) {
           setProjectBundle(null)
           setWorkspaceContextError(err?.message || 'Failed to load workspace details.')
@@ -188,10 +278,7 @@ export const AIMentorPage: React.FC = () => {
 
       if (ctx?.activeProjectId) {
         restoredProjectIdRef.current = ctx.activeProjectId
-        const known = workspacesRef.current
-        if (known.length === 0 || known.some((w) => w.projectId === ctx.activeProjectId)) {
-          setSelectedProjectId(ctx.activeProjectId)
-        }
+        setSelectedProjectId(ctx.activeProjectId)
       }
 
       if (ctx?.activeEvaluationId) {

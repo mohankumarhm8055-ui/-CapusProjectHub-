@@ -1,10 +1,32 @@
 export type ProjectCategory =
   | 'Artificial Intelligence'
   | 'Machine Learning'
+  | 'Deep Learning'
+  | 'NLP'
+  | 'Data Analytics'
   | 'Web Development'
   | 'Data Science'
   | 'Education Technology'
   | 'Full Stack Development'
+  | 'Cybersecurity'
+  | 'IoT & Embedded Systems'
+  | 'Mobile Application'
+
+export type LicenseVerificationStatus = 'VERIFIED' | 'UNVERIFIED_FLAGGED_FOR_REVIEW'
+
+export interface ExternalProjectAttribution {
+  isExternal: boolean
+  originalAuthor: string
+  originalAuthorHandle?: string
+  sourcePlatform?: string
+  sourceRepositoryName?: string
+  licenseName?: string
+  licenseStatus: LicenseVerificationStatus
+  licenseNotes?: string
+  attributionNotice?: string
+  liveDemoStatus?: 'AVAILABLE' | 'UNAVAILABLE'
+  liveDemoNotes?: string
+}
 
 export type ProjectDifficulty = 'Beginner' | 'Intermediate' | 'Advanced'
 export type ProjectStatus = 'In Progress' | 'Completed' | 'Under Review'
@@ -87,11 +109,18 @@ export interface Comment {
 export interface Project {
   id: string
   title: string
+  subtitle?: string
+  displayType?: string
+  originType?: 'ADMIN_PUBLISHED' | 'HISTORICAL_ARCHIVE' | 'STUDENT_SUBMISSION'
+  visibility?: 'PUBLIC' | 'AUTHENTICATED_ONLY'
+  externalAttribution?: ExternalProjectAttribution
   slug: string
   description: string
   abstract: string
   problemStatement: string
   objectives: string[]
+  features?: string[]
+  expectedOutcomes?: string[]
   proposedSolution: string
   coverImage: string
   screenshots: ScreenshotItem[]

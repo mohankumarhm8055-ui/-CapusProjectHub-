@@ -9,6 +9,7 @@ interface TeamModalProps {
   onClose: () => void
   projectTitle: string
   projectId?: string
+  isExternal?: boolean
 }
 
 export const TeamModal: React.FC<TeamModalProps> = ({
@@ -17,6 +18,7 @@ export const TeamModal: React.FC<TeamModalProps> = ({
   onClose,
   projectTitle,
   projectId = 'proj_cph_academic_01',
+  isExternal = false,
 }) => {
   const [guidanceTarget, setGuidanceTarget] = useState<TeamMember | null>(null)
   useEffect(() => {
@@ -55,7 +57,11 @@ export const TeamModal: React.FC<TeamModalProps> = ({
         <div className="mb-6 pr-8">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#6658FF]/10 text-[#6658FF] border border-[#6658FF]/20 mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Academic Capstone Team ({members.length} Members)</span>
+            <span>
+              {isExternal
+                ? `External / Open-Source Creators (${members.length})`
+                : `Academic Capstone Team (${members.length} Members)`}
+            </span>
           </span>
           <h3 className="text-xl sm:text-2xl font-black text-[#0B192C] tracking-tight">
             Project Contributors & Roles

@@ -266,9 +266,15 @@ export class ContextManager {
       'fastapi',
       'flask',
       'django',
+      'streamlit',
+      'scikit-learn',
+      'sklearn',
+      'pandas',
+      'numpy',
       'mongodb',
       'postgresql',
       'mysql',
+      'sqlite',
       'docker',
       'flutter',
       'pytorch',
@@ -324,21 +330,28 @@ export class ContextManager {
 
     // 8. Detect Project Idea Definition (full sentence OR short bare title)
     const techOnlyCheck = ideaAnalyzer.isTechnologyOnlyInput(message)
+    const looksLikeEngineeringCodeOrError =
+      /```[\s\S]*?```/.test(message) ||
+      /\b(typeerror|referenceerror|syntaxerror|cors|401|403|404|500|econnrefused|stack trace|debug|fix this)\b/i.test(
+        lower
+      )
     const ideaPatterns = [
       /(?:instead(?: of [^,]+)?,?\s*(?:i want to|let's|we want to)?\s*(?:build|develop|create)|switch to|new project idea:?|i want to (?:develop|build|create)|we are (?:a team of \d+ )?(?:developing|building|creating)|(?:developing|building|creating)|my (?:project )?idea is|planning to build|working on)\s+(?:an?|the)?\s*([^.!?\n]+)/i,
     ]
 
     let extractedIdeaText: string | undefined
-    for (const pattern of ideaPatterns) {
-      const match = message.match(pattern)
-      if (match && match[1] && match[1].trim().length > 4) {
-        let idea = match[1].trim()
-        idea = idea
-          .replace(/\s+(?:using|with)\s+(?:python|react|node|flutter|mongodb|docker|fastapi)[\s\w,]*$/i, '')
-          .trim()
-        if (!['project', 'something', 'website', 'system'].includes(idea.toLowerCase()) && idea.length > 3) {
-          extractedIdeaText = idea
-          break
+    if (!current.activeProjectId && !looksLikeEngineeringCodeOrError) {
+      for (const pattern of ideaPatterns) {
+        const match = message.match(pattern)
+        if (match && match[1] && match[1].trim().length > 4) {
+          let idea = match[1].trim()
+          idea = idea
+            .replace(/\s+(?:using|with)\s+(?:python|react|node|flutter|mongodb|docker|fastapi)[\s\w,]*$/i, '')
+            .trim()
+          if (!['project', 'something', 'website', 'system'].includes(idea.toLowerCase()) && idea.length > 3) {
+            extractedIdeaText = idea
+            break
+          }
         }
       }
     }
@@ -346,6 +359,7 @@ export class ContextManager {
     // Bare short title pitch when not asking a question / imperative command / active workspace query
     const looksLikeQuestion =
       lower.includes('?') ||
+      looksLikeEngineeringCodeOrError ||
       /^(what|how|why|which|who|where|when|can|could|should|would|is|are|do|does|did|will|tell me|explain|review|list|show|identify|recommend|check|summarize|summarise|analyze|analyse|find|audit|help|debug|compare|suggest|evaluate|give|provide|draft|verify)\b/.test(
         lower
       )

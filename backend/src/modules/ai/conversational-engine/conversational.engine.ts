@@ -15,6 +15,8 @@ import { ProjectRepository, IProject } from '../../repository/project.model.js'
 import { knowledgeService } from '../knowledge/knowledge.service.js'
 import { IMessage } from '../message.model.js'
 import { ideaAnalyzer } from './idea.analyzer.js'
+import { generateProjectEngineeringGuidance } from './project.mentoring.handlers.js'
+import { classifyQuestionCategory, normalizeAcademicQuery } from './query.understanding.js'
 import { LearningProfileRepository } from '../personalization/learningProfile.model.js'
 import { adaptiveTeachingEngine } from '../personalization/teaching.adapter.js'
 import { researchGapService } from '../comparison/gap.analyzer.js'
@@ -1919,7 +1921,132 @@ What project idea or academic question would you like to explore?`,
       }
     }
 
-    // If student already has an active project or matched repository record, respond specifically in that context
+    // 1. Check whether the student is asking a specific engineering question (code/debugging/DB/API/frontend/install/testing/security/viva)
+    const normInfo = normalizeAcademicQuery(trimmed)
+    const qCat = classifyQuestionCategory(normInfo, context, null)
+    const ideaTitleForContext =
+      context.currentProjectIdea || context.matchedRepositoryProject?.title
+
+    if (
+      normInfo.hasCodeBlock ||
+      normInfo.hasErrorOrStackTrace ||
+      qCat === 'CODE_EXPLANATION' ||
+      (ideaTitleForContext && qCat !== 'GENERAL')
+    ) {
+      const { project: matchedProj } = await this.resolveActiveMatchedProject(context)
+      const pseudoSnapshot = ideaTitleForContext
+        ? {
+            projectId: context.activeProjectId || matchedProj?.id || 'conversation-idea',
+            title: ideaTitleForContext,
+            projectType: 'MINI_PROJECT',
+            department: matchedProj?.department || context.projectCategory || 'Academic Software Engineering',
+            academicYear: matchedProj?.academicYear || 'Current',
+            academicStatus: 'PLANNING',
+            abstractSummary: matchedProj?.abstract,
+            problemSummary: matchedProj?.problemStatement || context.activeIdeaAnalysis?.coreProblem,
+            proposedSolutionSummary:
+              matchedProj?.proposedSolution || context.activeIdeaAnalysis?.proposedSolution,
+            objectives: matchedProj?.objectives || context.studentObjectives || [],
+            features:
+              matchedProj?.features ||
+              context.proposedFeatures ||
+              context.activeIdeaAnalysis?.mainFunctionality ||
+              [],
+            moduleNames:
+              matchedProj?.modules?.map((m) => m.name) ||
+              context.activeIdeaAnalysis?.possibleModules ||
+              [],
+            modulesDetail: (
+              matchedProj?.modules ||
+              (context.activeIdeaAnalysis?.possibleModules || []).map((name) => ({
+                name,
+                description: 'Planned project module',
+                features: [],
+              }))
+            ).map((m) => ({
+              name: m.name,
+              description: m.description || '',
+              features: m.features || [],
+            })),
+            expectedOutcomes: matchedProj?.expectedOutcomes || [],
+            limitations: matchedProj?.limitations || context.activeIdeaAnalysis?.potentialLimitations || [],
+            challenges: matchedProj?.challenges || [],
+            futureEnhancements: matchedProj?.futureEnhancements || [],
+            techStack:
+              matchedProj?.technologyStack?.map((t) => t.name) ||
+              context.preferredTechnologies ||
+              [],
+            facultyGuideName: matchedProj?.facultyGuide?.name || 'Not assigned yet',
+            githubUrl: matchedProj?.githubUrl,
+            liveUrl: matchedProj?.demoUrl,
+            hasSchedule: false,
+            hasProposal: false,
+            hasGithubUrl: Boolean(matchedProj?.githubUrl),
+            hasLiveUrl: Boolean(matchedProj?.demoUrl),
+            hasReadableSourceCode: false,
+            hasDatabaseSchemaDocumented: false,
+            reportDocuments: [],
+            progress: {
+              taskCompletionPercent: 0,
+              milestoneCompletionPercent: 0,
+              overallProgressPercent: 0,
+              academicStatus: 'PLANNING',
+              totalTasks: 0,
+              completedTasks: 0,
+              inProgressTasks: 0,
+              inReviewTasks: 0,
+              blockedTasks: 0,
+              todoTasks: 0,
+              backlogTasks: 0,
+              overdueTasks: 0,
+              totalMilestones: 0,
+              completedMilestones: 0,
+              pendingReviews: 0,
+              health: 'ON_TRACK' as const,
+              healthReasons: [],
+              recommendedNextAction: 'Confirm project scope and initial architecture.',
+              upcomingDeadlines: [],
+            },
+            blockedTaskTitles: [],
+            blockedTasksDetail: [],
+            overdueTasksDetail: [],
+            activeTaskTitles: [],
+            pendingMilestoneTitles: [],
+            teamMemberCount: context.teamSize || 1,
+            teamMembersSummary: [],
+            unassignedTaskCount: 0,
+            engineeringDecisionsSummary: [],
+            discussionsSummary: [],
+            weeklyReportsSummary: { totalSubmitted: 0 },
+            continuitySummary: { evidenceTotal: 0, verifiedEvidence: 0, traceabilityTotal: 0, linkedTraceability: 0 },
+            requirementGaps: [],
+          }
+        : null
+
+      const guided = generateProjectEngineeringGuidance({
+        userPrompt: trimmed,
+        snapshot: pseudoSnapshot,
+        history,
+        context,
+      })
+      if (guided) {
+        return {
+          markdown: guided.response,
+          followUps: [
+            'What database schema fits this module?',
+            'Identify testing & security edge cases',
+            'Prepare possible viva questions',
+          ],
+          stageUpdates: {
+            lastTopicCovered: guided.detectedTopic || context.lastTopicCovered,
+            currentDiscussionStage: 'CONTEXTUAL_ENGINEERING_GUIDANCE',
+            topicsDiscussed: [`Engineering: ${guided.detectedTopic || qCat}`],
+          },
+        }
+      }
+    }
+
+    // 2. If student already has an active project or matched repository record, respond specifically in that context
     if (context.currentProjectIdea || context.matchedRepositoryProject) {
       const { project } = await this.resolveActiveMatchedProject(context)
       const prevTurns = history.length
@@ -1931,9 +2058,7 @@ What project idea or academic question would you like to explore?`,
         markdown: `${repoLine} focus on tying **"${trimmed}"** directly to your core problem statement and verifiable evaluation metrics:
 
 1. **Requirement Alignment**: Confirm whether this detail addresses a primary bottleneck for your target users (${context.activeIdeaAnalysis?.targetUsers?.join(', ') || 'students/faculty'}) or adds secondary complexity.
-2. **Verification Plan**: Define what concrete test or benchmark will prove this works reliably during your faculty evaluation.
-
-Would you like me to evaluate a specific feature for **"${context.currentProjectIdea || trimmed}"**, or inspect gaps in the repository?`,
+2. **Verification Plan**: Define what concrete test or benchmark will prove this works reliably during your faculty evaluation.`,
         followUps: [
           'What can be improved from previous work?',
           'Can we reduce the scope?',

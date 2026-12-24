@@ -2,9 +2,27 @@ import { getApiBaseUrl, getApiHeaders, getAuthToken } from './sessionService'
 
 const getBase = () => `${getApiBaseUrl()}/api/repository`
 
+export type LicenseVerificationStatus = 'VERIFIED' | 'UNVERIFIED_FLAGGED_FOR_REVIEW'
+
+export interface ExternalProjectAttribution {
+  isExternal: boolean
+  originalAuthor: string
+  originalAuthorHandle?: string
+  sourcePlatform?: string
+  sourceRepositoryName?: string
+  licenseName?: string
+  licenseStatus: LicenseVerificationStatus
+  licenseNotes?: string
+  attributionNotice?: string
+  liveDemoStatus?: 'AVAILABLE' | 'UNAVAILABLE'
+  liveDemoNotes?: string
+}
+
 export interface RepositoryProject {
   id: string
   title: string
+  subtitle?: string
+  displayType?: string
   slug: string
   category?: string
   abstract: string
@@ -72,12 +90,70 @@ export interface RepositoryProject {
   futureEnhancements?: string[]
   references?: string[]
   sourceType: 'ADMIN_IMPORTED_HISTORICAL' | 'STUDENT_SUBMISSION'
+  originType?: 'ADMIN_PUBLISHED' | 'HISTORICAL_ARCHIVE' | 'STUDENT_SUBMISSION'
+  visibility?: 'PUBLIC' | 'AUTHENTICATED_ONLY'
+  externalAttribution?: ExternalProjectAttribution
   reviewStatus: 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED'
   workflowStatus?: string
   verificationStatus: 'PENDING_VERIFICATION' | 'VERIFIED_HISTORICAL' | 'FACULTY_APPROVED'
   publicationStatus?: 'NOT_PUBLISHED' | 'PENDING_VERIFICATION' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED'
+  publishedAssetFileIds?: string[]
+  publishedAt?: string
+  unpublishedReason?: string
+  expectedOutcomes?: string[]
   rejectionReason?: string
   createdAt?: string
+}
+
+export type AdminProjectStatus = 'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED' | 'ARCHIVED'
+
+export interface AdminProjectRecord extends RepositoryProject {
+  adminStatus: AdminProjectStatus
+}
+
+export interface AdminProjectsListResponse {
+  counts: {
+    total: number
+    published: number
+    draft: number
+    unpublished: number
+    archived: number
+  }
+  projects: AdminProjectRecord[]
+}
+
+export interface AdminProjectWritePayload {
+  title: string
+  shortDescription: string
+  detailedDescription: string
+  problemStatement?: string
+  category: string
+  technologies: string[]
+  programmingLanguages: string[]
+  objectives: string[]
+  features: string[]
+  outcomes: string[]
+  githubUrl?: string
+  liveUrl?: string
+  academicYear: string
+  department: string
+  visibility: 'PUBLIC' | 'AUTHENTICATED_ONLY'
+  statusAction?: 'DRAFT' | 'PUBLISHED'
+  thumbnailFileId?: string
+  removeThumbnail?: boolean
+  mentorName?: string
+  contributors?: string[]
+  displayType?: string
+  externalAttribution?: Partial<ExternalProjectAttribution>
+  idempotencyKey?: string
+}
+
+export interface AdminUploadedAsset {
+  fileId: string
+  originalName: string
+  mimeType: string
+  sizeBytes: number
+  previewUrl: string
 }
 
 export interface IdeaComparisonAnalysis {
@@ -281,6 +357,123 @@ class RepositoryService {
     })
     const json = await res.json()
     return json
+  }
+
+  async uploadAdminThumbnail(file: File): Promise<AdminUploadedAsset> {
+    const formData = new FormData()
+    formData.append('image', file)
+    const res = await fetch(`${getBase()}/admin/assets/image`, {
+      method: 'POST',
+      headers: getApiHeaders({}, false),
+      body: formData,
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to upload image (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminListProjects(filters?: {
+    search?: string
+    status?: string
+    category?: string
+    origin?: string
+  }): Promise<AdminProjectsListResponse> {
+    const params = new URLSearchParams()
+    if (filters?.search?.trim()) params.append('search', filters.search.trim())
+    if (filters?.status && filters.status !== 'ALL') params.append('status', filters.status)
+    if (filters?.category && filters.category !== 'ALL') params.append('category', filters.category)
+    if (filters?.origin && filters.origin !== 'ALL') params.append('origin', filters.origin)
+
+    const qs = params.toString()
+    const res = await fetch(`${getBase()}/admin/projects${qs ? `?${qs}` : ''}`, {
+      headers: this.getHeaders(),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to load admin repository projects (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminGetProject(projectId: string): Promise<AdminProjectRecord> {
+    const res = await fetch(`${getBase()}/admin/projects/${projectId}`, {
+      headers: this.getHeaders(),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to fetch project details (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminCreateProject(payload: AdminProjectWritePayload): Promise<AdminProjectRecord> {
+    const res = await fetch(`${getBase()}/admin/projects`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to create project (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminUpdateProject(
+    projectId: string,
+    payload: AdminProjectWritePayload
+  ): Promise<AdminProjectRecord> {
+    const res = await fetch(`${getBase()}/admin/projects/${projectId}`, {
+      method: 'PUT',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to update project (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminPublishProject(projectId: string, reason?: string): Promise<AdminProjectRecord> {
+    const res = await fetch(`${getBase()}/admin/projects/${projectId}/publish`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ reason }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to publish project (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminUnpublishProject(projectId: string, reason: string): Promise<AdminProjectRecord> {
+    const res = await fetch(`${getBase()}/admin/projects/${projectId}/unpublish`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ reason }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to unpublish project (${res.status})`)
+    }
+    return json.data
+  }
+
+  async adminArchiveProject(projectId: string, reason: string): Promise<AdminProjectRecord> {
+    const res = await fetch(`${getBase()}/admin/projects/${projectId}/archive`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({ reason }),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Failed to archive project (${res.status})`)
+    }
+    return json.data
   }
 
   async toggleLike(projectId: string): Promise<{

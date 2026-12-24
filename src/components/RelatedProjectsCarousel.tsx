@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Sparkles, ArrowRight, Tag, Calendar } from 'lucide-react'
 import type { Project } from '../types/project'
 import { getProjectCoverFallback } from '../utils/visualFallbacks'
+import { RepositoryAssetImage } from './common/RepositoryAssetImage'
 
 interface RelatedProjectsCarouselProps {
   currentProject: Project
@@ -81,14 +82,11 @@ export const RelatedProjectsCarousel: React.FC<RelatedProjectsCarouselProps> = (
           >
             <div>
               <div className="relative h-40 overflow-hidden bg-slate-100">
-                <img
+                <RepositoryAssetImage
                   src={p.coverImage}
+                  fallbackSrc={getProjectCoverFallback(p.title, p.category)}
                   alt={p.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  onError={(e) => {
-                    e.currentTarget.onerror = null
-                    e.currentTarget.src = getProjectCoverFallback(p.title, p.category)
-                  }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
                 <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/95 text-[10px] font-bold text-[#6658FF] flex items-center gap-1 shadow-xs">

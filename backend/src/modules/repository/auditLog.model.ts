@@ -4,6 +4,7 @@ import { isMongoConnected, assertPersistenceAvailable } from '../../config/db.js
 export type AuditAction =
   | 'PROJECT_CREATED'
   | 'PROJECT_INGESTED'
+  | 'ADMIN_PROJECT_UPDATED'
   | 'STATUS_UPDATED'
   | 'SUBMISSION_EDITED'
   | 'VERIFIED_HISTORICAL'

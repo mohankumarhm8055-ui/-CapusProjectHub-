@@ -56,10 +56,25 @@ export class KnowledgeService {
   }
 
   /**
-   * Queries knowledge base for relevant context based on user prompt
+   * Queries knowledge base for relevant context based on user prompt.
+   * When a student is discussing a non-CampusProjectHub workspace project, avoid injecting
+   * generic CampusProjectHub marketing/architecture snippets unless explicitly asked about CampusProjectHub.
    */
-  queryKnowledge(prompt: string): string | null {
+  queryKnowledge(
+    prompt: string,
+    options?: {
+      hasActiveUserProject?: boolean
+      isCampusProjectHubTopic?: boolean
+    }
+  ): string | null {
     const p = prompt.toLowerCase()
+    const isCphSubject =
+      Boolean(options?.isCampusProjectHubTopic) ||
+      p.includes('campusprojecthub') ||
+      p.includes('campus project hub') ||
+      p.includes('16 modules') ||
+      p.includes('senior-junior') ||
+      p.includes('senior junior')
 
     // 1. Project Identity / Overview / What is CampusProjectHub
     if (
@@ -79,6 +94,10 @@ Five Core Pillars:
 3. 7-Dimensional AI Project Mentor: Honest pedagogical auditing preventing semester scope creep.
 4. IEEE 830 Proposal Generator: 15 canonical sections with instant OpenXML DOCX and PDFKit PDF export.
 5. Faculty Review Pipeline: Formal stage-gated approvals (Draft -> Submitted -> Approved).`
+    }
+
+    if (options?.hasActiveUserProject && !isCphSubject) {
+      return null
     }
 
     // 2. Problem Statement (8 Core Academic Problems)

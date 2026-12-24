@@ -75,6 +75,9 @@ export class RepositorySubmissionService {
   async submitToFaculty(projectId: string, studentId: string): Promise<IProject> {
     const project = await ProjectRepository.findById(projectId)
     if (!project) throw new Error('Project not found')
+    if (project.sourceType !== 'STUDENT_SUBMISSION' || project.originType === 'ADMIN_PUBLISHED') {
+      throw new Error('Forbidden: Students cannot modify admin-managed repository records')
+    }
     if (project.uploadedBy !== studentId) {
       throw new Error('Forbidden: Only the project submitter can submit for faculty review')
     }
@@ -134,6 +137,9 @@ export class RepositorySubmissionService {
   ): Promise<IProject> {
     const project = await ProjectRepository.findById(projectId)
     if (!project) throw new Error('Project not found')
+    if (project.sourceType !== 'STUDENT_SUBMISSION' || project.originType === 'ADMIN_PUBLISHED') {
+      throw new Error('Forbidden: Students cannot modify admin-managed repository records')
+    }
     if (project.uploadedBy !== studentId) {
       throw new Error('Forbidden: Only the author can edit this project submission')
     }

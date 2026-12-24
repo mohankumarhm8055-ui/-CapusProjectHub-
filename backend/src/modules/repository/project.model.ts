@@ -105,12 +105,37 @@ export type AcademicProjectStatus =
 
 export type AcademicProjectType = 'MINI_PROJECT' | 'MAJOR_PROJECT'
 
+export type RepositoryVisibility = 'PUBLIC' | 'AUTHENTICATED_ONLY'
+export type ProjectOriginType = 'ADMIN_PUBLISHED' | 'HISTORICAL_ARCHIVE' | 'STUDENT_SUBMISSION'
+export type LicenseVerificationStatus = 'VERIFIED' | 'UNVERIFIED_FLAGGED_FOR_REVIEW'
+export type ExternalDemoStatus = 'AVAILABLE' | 'UNAVAILABLE'
+
+export interface IExternalAttribution {
+  isExternal: boolean
+  originalAuthor: string
+  originalAuthorHandle?: string
+  sourcePlatform?: string
+  sourceRepositoryName?: string
+  licenseName?: string
+  licenseStatus: LicenseVerificationStatus
+  licenseNotes?: string
+  attributionNotice?: string
+  liveDemoStatus?: ExternalDemoStatus
+  liveDemoNotes?: string
+}
+
 export interface IProject {
   id: string
   title: string
+  subtitle?: string
   slug: string
   abstract: string
   projectType?: AcademicProjectType
+  displayType?: string
+  deploymentStatus?: string
+  originType?: ProjectOriginType
+  visibility?: RepositoryVisibility
+  externalAttribution?: IExternalAttribution
   domain?: string
   expectedOutcomes?: string[]
   proposalId?: string
@@ -181,6 +206,7 @@ export interface ProjectDocument extends Document, Omit<IProject, 'id'> {
 const ProjectSchema = new Schema<ProjectDocument>(
   {
     title: { type: String, required: true, trim: true, index: true },
+    subtitle: { type: String, trim: true },
     slug: { type: String, required: true, trim: true, index: true },
     abstract: { type: String, required: true, trim: true },
     introduction: { type: String, trim: true },
@@ -193,6 +219,38 @@ const ProjectSchema = new Schema<ProjectDocument>(
     scope: { type: String, trim: true },
     category: { type: String, trim: true, index: true },
     projectType: { type: String, enum: ['MINI_PROJECT', 'MAJOR_PROJECT'], index: true },
+    displayType: { type: String, trim: true },
+    deploymentStatus: { type: String, trim: true },
+    originType: {
+      type: String,
+      enum: ['ADMIN_PUBLISHED', 'HISTORICAL_ARCHIVE', 'STUDENT_SUBMISSION'],
+      index: true,
+    },
+    visibility: {
+      type: String,
+      enum: ['PUBLIC', 'AUTHENTICATED_ONLY'],
+      default: 'PUBLIC',
+      index: true,
+    },
+    externalAttribution: {
+      isExternal: { type: Boolean },
+      originalAuthor: { type: String, trim: true },
+      originalAuthorHandle: { type: String, trim: true },
+      sourcePlatform: { type: String, trim: true },
+      sourceRepositoryName: { type: String, trim: true },
+      licenseName: { type: String, trim: true },
+      licenseStatus: {
+        type: String,
+        enum: ['VERIFIED', 'UNVERIFIED_FLAGGED_FOR_REVIEW'],
+      },
+      licenseNotes: { type: String, trim: true },
+      attributionNotice: { type: String, trim: true },
+      liveDemoStatus: {
+        type: String,
+        enum: ['AVAILABLE', 'UNAVAILABLE'],
+      },
+      liveDemoNotes: { type: String, trim: true },
+    },
     domain: { type: String, trim: true },
     expectedOutcomes: [{ type: String, trim: true }],
     proposalId: { type: String, index: true },
@@ -411,6 +469,7 @@ export function mapProjectDoc(doc: any): IProject {
   return {
     id: doc._id ? doc._id.toString() : doc.id,
     title: doc.title,
+    subtitle: doc.subtitle,
     slug: doc.slug,
     abstract: doc.abstract,
     introduction: doc.introduction,
@@ -423,6 +482,26 @@ export function mapProjectDoc(doc: any): IProject {
     scope: doc.scope,
     category: doc.category,
     projectType: doc.projectType,
+    displayType: doc.displayType,
+    deploymentStatus: doc.deploymentStatus,
+    originType: doc.originType,
+    visibility: doc.visibility,
+    externalAttribution:
+      doc.externalAttribution && doc.externalAttribution.isExternal
+        ? {
+            isExternal: true,
+            originalAuthor: doc.externalAttribution.originalAuthor,
+            originalAuthorHandle: doc.externalAttribution.originalAuthorHandle,
+            sourcePlatform: doc.externalAttribution.sourcePlatform,
+            sourceRepositoryName: doc.externalAttribution.sourceRepositoryName,
+            licenseName: doc.externalAttribution.licenseName,
+            licenseStatus: doc.externalAttribution.licenseStatus || 'UNVERIFIED_FLAGGED_FOR_REVIEW',
+            licenseNotes: doc.externalAttribution.licenseNotes,
+            attributionNotice: doc.externalAttribution.attributionNotice,
+            liveDemoStatus: doc.externalAttribution.liveDemoStatus,
+            liveDemoNotes: doc.externalAttribution.liveDemoNotes,
+          }
+        : undefined,
     domain: doc.domain,
     expectedOutcomes: doc.expectedOutcomes || [],
     proposalId: doc.proposalId,
@@ -507,11 +586,21 @@ export const ProjectRepository = {
   async update(id: string, updates: Partial<IProject>): Promise<IProject | null> {
     if (isMongoConnected()) {
       if (!mongoose.Types.ObjectId.isValid(id)) return null
-      const doc = await MongoProjectModel.findByIdAndUpdate(
-        id,
-        { ...updates, updatedAt: new Date() },
-        { new: true }
-      )
+      const $set: Record<string, any> = { updatedAt: new Date() }
+      const $unset: Record<string, 1> = {}
+      for (const [k, v] of Object.entries(updates)) {
+        if (k === 'id' || k === '_id') continue
+        if (v === undefined) {
+          $unset[k] = 1
+        } else {
+          $set[k] = v
+        }
+      }
+      const updateOps: any = { $set }
+      if (Object.keys($unset).length > 0) {
+        updateOps.$unset = $unset
+      }
+      const doc = await MongoProjectModel.findByIdAndUpdate(id, updateOps, { new: true })
       if (!doc) return null
       return mapProjectDoc(doc)
     }
@@ -529,14 +618,22 @@ export const ProjectRepository = {
     return inMemoryProjectStore.delete(id)
   },
 
-  async getAllAccessible(collegeId?: string): Promise<IProject[]> {
+  async getAllAccessible(
+    collegeId?: string,
+    options?: { includeRestrictedVisibility?: boolean }
+  ): Promise<IProject[]> {
+    const includeRestrictedVisibility = options?.includeRestrictedVisibility === true
     if (isMongoConnected()) {
       const filter: any = {
         publicationStatus: { $nin: ['NOT_PUBLISHED', 'UNPUBLISHED', 'ARCHIVED'] },
         $or: [
           { verificationStatus: 'VERIFIED_HISTORICAL' },
           { verificationStatus: 'FACULTY_APPROVED', reviewStatus: 'APPROVED' },
+          { publicationStatus: 'PUBLISHED', reviewStatus: { $nin: ['DRAFT', 'REJECTED'] } },
         ],
+      }
+      if (!includeRestrictedVisibility) {
+        filter.visibility = { $ne: 'AUTHENTICATED_ONLY' }
       }
       if (collegeId) filter.collegeId = collegeId
       const docs = await MongoProjectModel.find(filter).sort({ createdAt: -1 })
@@ -548,16 +645,33 @@ export const ProjectRepository = {
         p.publicationStatus === 'NOT_PUBLISHED' ||
         p.publicationStatus === 'UNPUBLISHED' ||
         p.publicationStatus === 'ARCHIVED'
+      const blockedByVisibility = !includeRestrictedVisibility && p.visibility === 'AUTHENTICATED_ONLY'
       const verified =
         !blocked &&
+        !blockedByVisibility &&
         (p.verificationStatus === 'VERIFIED_HISTORICAL' ||
-          (p.verificationStatus === 'FACULTY_APPROVED' && p.reviewStatus === 'APPROVED'))
+          (p.verificationStatus === 'FACULTY_APPROVED' && p.reviewStatus === 'APPROVED') ||
+          (p.publicationStatus === 'PUBLISHED' &&
+            p.reviewStatus !== 'DRAFT' &&
+            p.reviewStatus !== 'REJECTED'))
       return verified && (!collegeId || p.collegeId === collegeId)
     })
   },
 
+  async listAllForAdmin(collegeId?: string): Promise<IProject[]> {
+    if (isMongoConnected()) {
+      const filter: any = {}
+      if (collegeId) filter.collegeId = collegeId
+      const docs = await MongoProjectModel.find(filter).sort({ updatedAt: -1, createdAt: -1 })
+      return docs.map(mapProjectDoc)
+    }
+    assertPersistenceAvailable('project repository')
+    const all = await inMemoryProjectStore.find((p) => !collegeId || p.collegeId === collegeId)
+    return all.sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
+  },
+
   async listBookmarked(userId: string, collegeId?: string): Promise<IProject[]> {
-    const all = await this.getAllAccessible(collegeId)
+    const all = await this.getAllAccessible(collegeId, { includeRestrictedVisibility: true })
     return all.filter((p) => (p.bookmarkedBy || []).includes(userId))
   },
 

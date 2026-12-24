@@ -8,6 +8,9 @@ import type {
   IRequirementTraceabilityRecord,
 } from '../continuity/continuity.types.js'
 import type { IProjectEvidenceRecord } from '../intelligence/intelligence.types.js'
+import type { IMessage } from './message.model.js'
+import type { IConversationContext } from './conversational-engine/context.types.js'
+import { generateProjectEngineeringGuidance } from './conversational-engine/project.mentoring.handlers.js'
 import { sanitizeForExternalAI } from './aiQuota.service.js'
 
 export interface TeamMemberResponsibilitiesSummary {
@@ -32,16 +35,41 @@ export interface DiscussionThreadSummary {
   isPinned: boolean
 }
 
+export interface ProjectModuleDetailSummary {
+  name: string
+  description: string
+  features: string[]
+}
+
 export interface AuthorizedProjectSnapshot {
   projectId: string
   title: string
+  subtitle?: string
   projectType: string
   department: string
   academicYear: string
   academicStatus: string
+  publicationStatus?: string
+  sourceType?: string
+  category?: string
+  domain?: string
+  isPublicRepositoryDossier?: boolean
+  abstractSummary?: string
   problemSummary?: string
+  existingSystemSummary?: string
+  proposedSolutionSummary?: string
+  architectureDescription?: string
+  hasArchitectureDiagram?: boolean
+  methodologySummary?: string
+  scopeSummary?: string
   objectives: string[]
+  features: string[]
   moduleNames: string[]
+  modulesDetail: ProjectModuleDetailSummary[]
+  expectedOutcomes: string[]
+  limitations: string[]
+  challenges: string[]
+  futureEnhancements: string[]
   techStack: string[]
   facultyGuideName: string
   proposalStatus?: string
@@ -49,10 +77,21 @@ export interface AuthorizedProjectSnapshot {
   hasProposal: boolean
   hasGithubUrl: boolean
   hasLiveUrl: boolean
+  hasReadableSourceCode: boolean
+  hasDatabaseSchemaDocumented: boolean
   githubUrl?: string
   liveUrl?: string
   documentationUrl?: string
-  reportDocuments: Array<{ title: string; verified: boolean }>
+  externalAttribution?: {
+    isExternal: boolean
+    originalAuthor: string
+    sourcePlatform?: string
+    licenseName?: string
+    licenseStatus?: string
+    liveDemoStatus?: string
+    liveDemoNotes?: string
+  }
+  reportDocuments: Array<{ title: string; verified: boolean; excerpt?: string }>
   progress: IProjectProgressReport
   blockedTaskTitles: string[]
   blockedTasksDetail: string[]
@@ -256,26 +295,86 @@ export function buildAuthorizedProjectSnapshot(bundle: {
         `${sanitizeForExternalAI(a.title)}${a.deadline ? ` — due ${a.deadline}` : ''}`
     )
 
+  const abstractRaw = (project.abstract || '').trim()
+  const abstractSummary = abstractRaw
+    ? sanitizeForExternalAI(abstractRaw).slice(0, 420)
+    : undefined
+
   const problemRaw = (project.problemStatement || project.abstract || '').trim()
   const problemSummary = problemRaw
-    ? sanitizeForExternalAI(problemRaw).slice(0, 260)
+    ? sanitizeForExternalAI(problemRaw).slice(0, 320)
+    : undefined
+
+  const existingSystemSummary = project.existingSystem?.trim()
+    ? sanitizeForExternalAI(project.existingSystem.trim()).slice(0, 260)
+    : undefined
+
+  const proposedRaw = (
+    project.proposedSolution ||
+    project.proposedSystem ||
+    project.solution ||
+    ''
+  ).trim()
+  const proposedSolutionSummary = proposedRaw
+    ? sanitizeForExternalAI(proposedRaw).slice(0, 360)
+    : undefined
+
+  const architectureDescription = project.architecture?.description?.trim()
+    ? sanitizeForExternalAI(project.architecture.description.trim()).slice(0, 380)
+    : undefined
+
+  const methodologySummary = project.methodology?.trim()
+    ? sanitizeForExternalAI(project.methodology.trim()).slice(0, 280)
+    : undefined
+
+  const scopeSummary = project.scope?.trim()
+    ? sanitizeForExternalAI(project.scope.trim()).slice(0, 240)
     : undefined
 
   const objectives = Array.isArray(project.objectives)
     ? project.objectives
         .map((obj) => sanitizeForExternalAI(String(obj || '')).trim().slice(0, 140))
         .filter(Boolean)
-        .slice(0, 5)
+        .slice(0, 6)
     : []
 
-  const moduleNames = Array.isArray(project.modules)
-    ? project.modules
-        .map((m) =>
-          m?.name ? sanitizeForExternalAI(String(m.name)).trim().slice(0, 80) : ''
-        )
+  const features = Array.isArray(project.features)
+    ? project.features
+        .map((f) => sanitizeForExternalAI(String(f || '')).trim().slice(0, 120))
         .filter(Boolean)
-        .slice(0, 8)
+        .slice(0, 12)
     : []
+
+  const modulesDetail: ProjectModuleDetailSummary[] = Array.isArray(project.modules)
+    ? project.modules
+        .filter((m) => m?.name && String(m.name).trim())
+        .slice(0, 8)
+        .map((m) => ({
+          name: sanitizeForExternalAI(String(m.name)).trim().slice(0, 80),
+          description: sanitizeForExternalAI(String(m.description || '')).trim().slice(0, 180),
+          features: Array.isArray(m.features)
+            ? m.features
+                .map((mf) => sanitizeForExternalAI(String(mf || '')).trim().slice(0, 90))
+                .filter(Boolean)
+                .slice(0, 4)
+            : [],
+        }))
+    : []
+
+  const moduleNames = modulesDetail.map((m) => m.name)
+
+  const sanitizeStringArray = (arr: unknown, limit = 5, maxLen = 150): string[] =>
+    Array.isArray(arr)
+      ? arr
+          .map((item) => sanitizeForExternalAI(String(item || '')).trim().slice(0, maxLen))
+          .filter(Boolean)
+          .slice(0, limit)
+      : []
+
+  const expectedOutcomes = sanitizeStringArray(project.expectedOutcomes, 5, 160)
+  const limitations = sanitizeStringArray(project.limitations, 5, 160)
+  const challenges = sanitizeStringArray(project.challenges, 5, 160)
+  const futureEnhancements = sanitizeStringArray(project.futureEnhancements, 5, 160)
 
   const projectRoleByStudentId = new Map<string, string>()
   for (const pm of project.teamMembers || []) {
@@ -332,6 +431,9 @@ export function buildAuthorizedProjectSnapshot(bundle: {
     ? project.reportDocuments.slice(0, 5).map((d) => ({
         title: sanitizeForExternalAI(d.title || 'Project Document').slice(0, 80),
         verified: Boolean(d.verified),
+        ...(d.extractedText && d.extractedText.trim()
+          ? { excerpt: sanitizeForExternalAI(d.extractedText.trim()).slice(0, 360) }
+          : {}),
       }))
     : []
 
@@ -391,26 +493,73 @@ export function buildAuthorizedProjectSnapshot(bundle: {
     evidenceTotal: evidenceRecords.length,
   })
 
+  const schemaCorpus = [
+    architectureDescription || '',
+    methodologySummary || '',
+    ...reportDocuments.map((r) => r.excerpt || ''),
+    ...decisions.map((d) => `${d.title} ${d.selectedDecision} ${d.rationale}`),
+  ].join(' ')
+  const hasDatabaseSchemaDocumented =
+    /\b(schema|collection|collections|table|tables|er diagram|entity|mongoose|foreign key|primary key|indexes|relational model)\b/i.test(
+      schemaCorpus
+    )
+
+  const externalAttribution = project.externalAttribution?.isExternal
+    ? {
+        isExternal: true,
+        originalAuthor: sanitizeForExternalAI(project.externalAttribution.originalAuthor || 'Original Author').slice(0, 80),
+        sourcePlatform: project.externalAttribution.sourcePlatform,
+        licenseName: project.externalAttribution.licenseName,
+        licenseStatus: project.externalAttribution.licenseStatus,
+        liveDemoStatus: project.externalAttribution.liveDemoStatus,
+        liveDemoNotes: project.externalAttribution.liveDemoNotes
+          ? sanitizeForExternalAI(project.externalAttribution.liveDemoNotes).slice(0, 140)
+          : undefined,
+      }
+    : undefined
+
   return {
     projectId: project.id,
     title: sanitizeForExternalAI(project.title),
+    subtitle: project.subtitle ? sanitizeForExternalAI(project.subtitle).slice(0, 160) : undefined,
     projectType: project.projectType || 'MINI_PROJECT',
     department: project.department || 'Not specified',
     academicYear: project.academicYear || 'Not specified',
     academicStatus: progress.academicStatus,
+    publicationStatus: project.publicationStatus,
+    sourceType: project.sourceType,
+    category: project.category ? sanitizeForExternalAI(project.category).slice(0, 80) : undefined,
+    domain: project.domain ? sanitizeForExternalAI(project.domain).slice(0, 80) : undefined,
+    isPublicRepositoryDossier: false,
+    abstractSummary,
     problemSummary,
+    existingSystemSummary,
+    proposedSolutionSummary,
+    architectureDescription,
+    hasArchitectureDiagram: Boolean(sanitizeSafeUrl(project.architecture?.diagramUrl)),
+    methodologySummary,
+    scopeSummary,
     objectives,
+    features,
     moduleNames,
+    modulesDetail,
+    expectedOutcomes,
+    limitations,
+    challenges,
+    futureEnhancements,
     techStack,
     facultyGuideName,
     proposalStatus: proposal?.facultyReview?.status,
     hasSchedule: Boolean(schedule),
     hasProposal: Boolean(proposal),
     hasGithubUrl: Boolean(githubUrl),
-    hasLiveUrl: Boolean(liveUrl),
+    hasLiveUrl: Boolean(liveUrl && externalAttribution?.liveDemoStatus !== 'UNAVAILABLE'),
+    hasReadableSourceCode: false,
+    hasDatabaseSchemaDocumented,
     githubUrl,
-    liveUrl,
+    liveUrl: externalAttribution?.liveDemoStatus === 'UNAVAILABLE' ? undefined : liveUrl,
     documentationUrl,
+    externalAttribution,
     reportDocuments,
     progress,
     blockedTaskTitles,
@@ -429,22 +578,75 @@ export function buildAuthorizedProjectSnapshot(bundle: {
   }
 }
 
+export function buildPublishedRepositorySnapshot(project: IProject): AuthorizedProjectSnapshot {
+  const emptyProgress: IProjectProgressReport = {
+    taskCompletionPercent: 0,
+    milestoneCompletionPercent: 0,
+    overallProgressPercent: 0,
+    academicStatus: project.academicStatus || (project.publicationStatus === 'PUBLISHED' ? 'COMPLETED' : 'APPROVED'),
+    totalTasks: 0,
+    completedTasks: 0,
+    inProgressTasks: 0,
+    inReviewTasks: 0,
+    blockedTasks: 0,
+    todoTasks: 0,
+    backlogTasks: 0,
+    overdueTasks: 0,
+    totalMilestones: 0,
+    completedMilestones: 0,
+    pendingReviews: 0,
+    health: 'ON_TRACK',
+    healthReasons: [],
+    recommendedNextAction:
+      'Review this published project dossier modules, architecture, limitations, and repository artifacts.',
+    upcomingDeadlines: [],
+  }
+
+  const base = buildAuthorizedProjectSnapshot({
+    project,
+    proposal: null,
+    team: null,
+    schedule: null,
+    tasks: [],
+    progress: emptyProgress,
+  })
+
+  return {
+    ...base,
+    isPublicRepositoryDossier: true,
+    requirementGaps: [],
+    teamMembersSummary: (project.teamMembers || []).map((m) => ({
+      name: sanitizeForExternalAI(m.name || 'Contributor').slice(0, 60),
+      role: sanitizeForExternalAI(m.role || (m.isLeader ? 'Project Lead' : 'Contributor')).slice(0, 60),
+      assignedTasksCount: 0,
+      assignedTaskTitles: [],
+    })),
+  }
+}
+
 export function formatProjectContextForPrompt(snapshot: AuthorizedProjectSnapshot): string {
   const p = snapshot.progress
   const teamText =
     snapshot.teamMembersSummary.length > 0
       ? snapshot.teamMembersSummary
           .slice(0, 6)
-          .map(
-            (m) =>
-              `${m.name} (${m.role}, ${m.assignedTasksCount} task(s)${m.assignedTaskTitles.length ? `: ${m.assignedTaskTitles.join(', ')}` : ''})`
+          .map((m) =>
+            snapshot.isPublicRepositoryDossier
+              ? `${m.name} (${m.role})`
+              : `${m.name} (${m.role}, ${m.assignedTasksCount} task(s)${
+                  m.assignedTaskTitles.length ? `: ${m.assignedTaskTitles.join(', ')}` : ''
+                })`
           )
           .join('; ')
       : `${snapshot.teamMemberCount} member(s)`
 
   const resourceParts = [
     `GitHub=${snapshot.githubUrl || (snapshot.hasGithubUrl ? 'Connected' : 'Missing')}`,
-    `LiveDemo=${snapshot.liveUrl || (snapshot.hasLiveUrl ? 'Connected' : 'Missing')}`,
+    `LiveDemo=${
+      snapshot.externalAttribution?.liveDemoStatus === 'UNAVAILABLE'
+        ? 'Unavailable (verified)'
+        : snapshot.liveUrl || (snapshot.hasLiveUrl ? 'Connected' : 'Missing')
+    }`,
     ...(snapshot.documentationUrl ? [`Docs=${snapshot.documentationUrl}`] : []),
     ...(snapshot.reportDocuments.length > 0
       ? [
@@ -455,69 +657,130 @@ export function formatProjectContextForPrompt(snapshot: AuthorizedProjectSnapsho
       : []),
   ]
 
+  const modulesText =
+    snapshot.modulesDetail.length > 0
+      ? snapshot.modulesDetail
+          .map(
+            (m) =>
+              `${m.name}${m.description ? ` (${m.description})` : ''}${
+                m.features.length > 0 ? ` [Features: ${m.features.join(', ')}]` : ''
+              }`
+          )
+          .join(' | ')
+      : ''
+
   const lines = [
     `[AUTHORIZED_PROJECT_WORKSPACE_CONTEXT]`,
-    `Note: The details below come strictly from the authenticated user's authorized CampusProjectHub workspace record (sanitized; never fabricate metrics outside these facts and clearly distinguish verified project data from your recommendations).`,
-    `- Project Title: ${snapshot.title}`,
-    `- Type & Department: ${snapshot.projectType} | ${snapshot.department} | ${snapshot.academicYear}`,
-    `- Academic Lifecycle Stage: ${snapshot.academicStatus}${snapshot.proposalStatus ? ` (Proposal Review: ${snapshot.proposalStatus})` : ''}`,
+    snapshot.isPublicRepositoryDossier
+      ? `Scope: Sanitized Published Repository Dossier (read-only project record; private team execution tasks/chats do not apply). NEVER fabricate unrecorded code or runtime state.`
+      : `Scope: Authorized Team Project Workspace (sanitized; never fabricate metrics outside verified facts and distinguish verified project data from general engineering guidance).`,
+    `- Project Title: ${snapshot.title}${snapshot.subtitle ? ` — ${snapshot.subtitle}` : ''}`,
+    `- Type & Department: ${snapshot.projectType}${snapshot.category ? ` (${snapshot.category})` : ''} | ${snapshot.department} | ${snapshot.academicYear}`,
+    `- Academic Lifecycle Stage: ${snapshot.academicStatus}${snapshot.publicationStatus ? ` | Publication: ${snapshot.publicationStatus}` : ''}${snapshot.proposalStatus ? ` (Proposal Review: ${snapshot.proposalStatus})` : ''}`,
     `- Assigned Faculty Guide: ${snapshot.facultyGuideName}`,
-    `- Team Size & Responsibilities (Sanitized): ${teamText}`,
+    `- Contributors / Team (Sanitized): ${teamText}`,
+    ...(snapshot.externalAttribution?.isExternal
+      ? [
+          `- Open-Source Attribution: Author=${snapshot.externalAttribution.originalAuthor} | Source=${snapshot.externalAttribution.sourcePlatform || 'GitHub'} | License=${snapshot.externalAttribution.licenseName || 'Unspecified'} (${snapshot.externalAttribution.licenseStatus || 'VERIFIED'})`,
+        ]
+      : []),
     `- Tech Stack: ${snapshot.techStack.length > 0 ? snapshot.techStack.join(', ') : 'Not yet recorded'}`,
-    ...(snapshot.problemSummary ? [`- Problem Focus: ${snapshot.problemSummary}`] : []),
+    ...(snapshot.abstractSummary ? [`- Abstract: ${snapshot.abstractSummary}`] : []),
+    ...(snapshot.problemSummary && snapshot.problemSummary !== snapshot.abstractSummary
+      ? [`- Problem Statement: ${snapshot.problemSummary}`]
+      : []),
+    ...(snapshot.existingSystemSummary ? [`- Existing System / Baseline: ${snapshot.existingSystemSummary}`] : []),
+    ...(snapshot.proposedSolutionSummary ? [`- Proposed Solution / Approach: ${snapshot.proposedSolutionSummary}`] : []),
     ...(snapshot.objectives.length > 0
       ? [`- Stated Objectives: ${snapshot.objectives.join('; ')}`]
       : []),
-    ...(snapshot.moduleNames.length > 0
-      ? [`- Planned Modules: ${snapshot.moduleNames.join(', ')}`]
+    ...(snapshot.features.length > 0
+      ? [`- Core Features: ${snapshot.features.join('; ')}`]
       : []),
-    `- Overall Progress: ${p.overallProgressPercent}% | Tasks: ${p.completedTasks}/${p.totalTasks} completed (${p.taskCompletionPercent}%), ${p.inProgressTasks} in progress, ${p.inReviewTasks} in review, ${p.blockedTasks} blocked, ${p.overdueTasks} overdue`,
-    `- Milestones: ${p.completedMilestones}/${p.totalMilestones} completed (${p.milestoneCompletionPercent}%)${snapshot.hasSchedule ? '' : ' (Official schedule not yet initialized)'}`,
-    `- Health Status: ${p.health}${p.healthReasons.length > 0 ? ` — ${p.healthReasons.join('; ')}` : ''}`,
+    ...(modulesText ? [`- Modules & Workflow Breakdown: ${modulesText}`] : []),
+    ...(snapshot.architectureDescription
+      ? [
+          `- Documented System Architecture: ${snapshot.architectureDescription}${
+            snapshot.hasArchitectureDiagram ? ' (Architecture diagram attached)' : ''
+          }`,
+        ]
+      : []),
+    ...(snapshot.methodologySummary ? [`- Methodology: ${snapshot.methodologySummary}`] : []),
+    ...(snapshot.expectedOutcomes.length > 0
+      ? [`- Expected Outcomes: ${snapshot.expectedOutcomes.join('; ')}`]
+      : []),
+    ...(snapshot.challenges.length > 0
+      ? [`- Documented Challenges: ${snapshot.challenges.join('; ')}`]
+      : []),
+    ...(snapshot.limitations.length > 0
+      ? [`- Documented Limitations: ${snapshot.limitations.join('; ')}`]
+      : []),
+    ...(snapshot.futureEnhancements.length > 0
+      ? [`- Future Enhancements: ${snapshot.futureEnhancements.join('; ')}`]
+      : []),
     `- Project Resources & Reports: ${resourceParts.join(' | ')}`,
-    `- Recommended System Action: ${p.recommendedNextAction}`,
+    `- Inspection Boundary (Strict Honesty): Source code & external GitHub README files are NOT cloned/readable here (never claim to have inspected repo files unless the user pasted code in chat). Database schema explicitly documented in project record: ${
+      snapshot.hasDatabaseSchemaDocumented
+        ? 'Partial notes present'
+        : 'Not explicitly documented (any DB schema suggested must be clearly labeled as recommended architecture, not inspected codebase schema)'
+    }.`,
   ]
 
-  if (snapshot.blockedTasksDetail.length > 0) {
-    lines.push(`- Blocked Tasks: ${snapshot.blockedTasksDetail.join('; ')}`)
+  for (const doc of snapshot.reportDocuments) {
+    if (doc.excerpt) {
+      lines.push(`- Report Document Excerpt (${doc.title}): ${doc.excerpt}`)
+    }
   }
-  if (snapshot.overdueTasksDetail.length > 0) {
-    lines.push(`- Overdue Tasks: ${snapshot.overdueTasksDetail.join('; ')}`)
-  }
-  if (snapshot.activeTaskTitles.length > 0) {
-    lines.push(`- Active/Open Tasks: ${snapshot.activeTaskTitles.join('; ')}`)
-  }
-  if (snapshot.pendingMilestoneTitles.length > 0) {
-    lines.push(`- Pending Milestones: ${snapshot.pendingMilestoneTitles.join('; ')}`)
-  }
-  if (snapshot.engineeringDecisionsSummary.length > 0) {
+
+  if (!snapshot.isPublicRepositoryDossier) {
     lines.push(
-      `- Recorded Engineering Decisions (ADRs): ${snapshot.engineeringDecisionsSummary
-        .map((d) => `[${d.decisionKey}] ${d.title}: ${d.selectedDecision} (${d.reviewStatus})`)
-        .join('; ')}`
+      `- Overall Progress: ${p.overallProgressPercent}% | Tasks: ${p.completedTasks}/${p.totalTasks} completed (${p.taskCompletionPercent}%), ${p.inProgressTasks} in progress, ${p.inReviewTasks} in review, ${p.blockedTasks} blocked, ${p.overdueTasks} overdue`,
+      `- Milestones: ${p.completedMilestones}/${p.totalMilestones} completed (${p.milestoneCompletionPercent}%)${snapshot.hasSchedule ? '' : ' (Official schedule not yet initialized)'}`,
+      `- Health Status: ${p.health}${p.healthReasons.length > 0 ? ` — ${p.healthReasons.join('; ')}` : ''}`,
+      `- Recommended System Action: ${p.recommendedNextAction}`
     )
-  } else {
-    lines.push(`- Recorded Engineering Decisions (ADRs): None logged yet`)
-  }
-  if (snapshot.discussionsSummary.length > 0) {
+
+    if (snapshot.blockedTasksDetail.length > 0) {
+      lines.push(`- Blocked Tasks: ${snapshot.blockedTasksDetail.join('; ')}`)
+    }
+    if (snapshot.overdueTasksDetail.length > 0) {
+      lines.push(`- Overdue Tasks: ${snapshot.overdueTasksDetail.join('; ')}`)
+    }
+    if (snapshot.activeTaskTitles.length > 0) {
+      lines.push(`- Active/Open Tasks: ${snapshot.activeTaskTitles.join('; ')}`)
+    }
+    if (snapshot.pendingMilestoneTitles.length > 0) {
+      lines.push(`- Pending Milestones: ${snapshot.pendingMilestoneTitles.join('; ')}`)
+    }
+    if (snapshot.engineeringDecisionsSummary.length > 0) {
+      lines.push(
+        `- Recorded Engineering Decisions (ADRs): ${snapshot.engineeringDecisionsSummary
+          .map((d) => `[${d.decisionKey}] ${d.title}: ${d.selectedDecision} (${d.reviewStatus})`)
+          .join('; ')}`
+      )
+    } else {
+      lines.push(`- Recorded Engineering Decisions (ADRs): None logged yet`)
+    }
+    if (snapshot.discussionsSummary.length > 0) {
+      lines.push(
+        `- Workspace Discussions: ${snapshot.discussionsSummary
+          .map((d) => `[${d.threadType}] ${d.title} (${d.replyCount} replies)`)
+          .join('; ')}`
+      )
+    }
     lines.push(
-      `- Workspace Discussions: ${snapshot.discussionsSummary
-        .map((d) => `[${d.threadType}] ${d.title} (${d.replyCount} replies)`)
-        .join('; ')}`
+      `- Weekly Reports: ${snapshot.weeklyReportsSummary.totalSubmitted} submitted${
+        snapshot.weeklyReportsSummary.latestWeek
+          ? ` (Latest Week ${snapshot.weeklyReportsSummary.latestWeek}: ${snapshot.weeklyReportsSummary.latestStatus})`
+          : ''
+      }`
     )
-  }
-  lines.push(
-    `- Weekly Reports: ${snapshot.weeklyReportsSummary.totalSubmitted} submitted${
-      snapshot.weeklyReportsSummary.latestWeek
-        ? ` (Latest Week ${snapshot.weeklyReportsSummary.latestWeek}: ${snapshot.weeklyReportsSummary.latestStatus})`
-        : ''
-    }`
-  )
-  lines.push(
-    `- Continuity & Evidence: ${snapshot.continuitySummary.evidenceTotal} evidence item(s) (${snapshot.continuitySummary.verifiedEvidence} verified); ${snapshot.continuitySummary.traceabilityTotal} traceability record(s)`
-  )
-  if (snapshot.requirementGaps.length > 0) {
-    lines.push(`- Detected Consistency / Requirement Gaps: ${snapshot.requirementGaps.join(' | ')}`)
+    lines.push(
+      `- Continuity & Evidence: ${snapshot.continuitySummary.evidenceTotal} evidence item(s) (${snapshot.continuitySummary.verifiedEvidence} verified); ${snapshot.continuitySummary.traceabilityTotal} traceability record(s)`
+    )
+    if (snapshot.requirementGaps.length > 0) {
+      lines.push(`- Detected Consistency / Requirement Gaps: ${snapshot.requirementGaps.join(' | ')}`)
+    }
   }
 
   return sanitizeForExternalAI(`\n\n${lines.join('\n')}`)
@@ -529,11 +792,16 @@ function formatTechStack(techStack: string[]): string {
 
 export function buildProjectAwareMockMentorResponse(
   userPrompt: string,
-  snapshot: AuthorizedProjectSnapshot | null
+  snapshot: AuthorizedProjectSnapshot | null,
+  options?: {
+    history?: IMessage[]
+    context?: Partial<IConversationContext>
+  }
 ): string | null {
   const p = userPrompt.toLowerCase().trim()
 
   const isProposingNewIdea =
+    !snapshot &&
     /\b(i want to (develop|build|create|design|make)|i am developing|propose|proposed|new project idea|automatic project progress prediction)\b/.test(
       p
     )
@@ -545,19 +813,19 @@ export function buildProjectAwareMockMentorResponse(
   const isRepoOrIdeaGapQuery = /\b(research gaps?|skill[- ]gap|seniors? face|previous projects?)\b/.test(p)
 
   const asksTeam = Boolean(snapshot)
-    ? /\b(team members?|responsibilities|who is working|role allocation|workload|who is assigned|my team|our team|guide name|faculty guide)\b/.test(
+    ? /\b(team members?|responsibilities|who is working|role allocation|workload|who is assigned|my team|our team|guide name|faculty guide|contributors)\b/.test(
         p
       )
     : /\b((?:my|our) team(?: members?)?|our responsibilities|my team and responsibilities)\b/.test(p)
 
   const asksDecisions =
     Boolean(snapshot) &&
-    /\b(engineering decisions?|adrs?|architecture decisions?|previous decisions?|trade-?offs?|why did we choose|decision history|decision log)\b/.test(
+    /\b(engineering decisions?|adrs?|architecture decisions?|previous decisions?|decision history|decision log)\b/.test(
       p
     )
   const asksResources =
     Boolean(snapshot) &&
-    /\b(resources?|discussions?|discussion threads?|weekly reports?|uploaded documents?|report documents?|github link|github repo|documentation link|continuity evidence|evidence status)\b/.test(
+    /\b(discussion threads?|weekly reports?|uploaded documents?|report documents?|continuity evidence|evidence status|workspace resources)\b/.test(
       p
     )
   const asksInconsistencies =
@@ -566,32 +834,20 @@ export function buildProjectAwareMockMentorResponse(
     /\b(inconsistenc(?:y|ies)|missing requirements?|incomplete requirements?|gaps?|mismatch|requirements? vs implementation|align with proposal)\b/.test(
       p
     )
-  const asksOverview =
-    /\b(project overview|current stage|development stage|objectives?|planned modules?|tech stack summary|summarize (?:my|our) project)\b/.test(
-      p
-    ) && Boolean(snapshot)
   const asksProgress =
     /\b(review (?:my|our) development progress|review (?:my|our) progress|track (?:my|our) progress|milestone progress|how is (?:my|our) project progressing|(?:review|check) (?:my|our) (?:current )?project (?:progress|status))\b/.test(
       p
     ) ||
-    (Boolean(snapshot) && /\b(project progress|project status|development progress)\b/.test(p))
+    (Boolean(snapshot) && !snapshot?.isPublicRepositoryDossier && /\b(project progress|project status|development progress)\b/.test(p))
   const asksRisks =
     /\b(identify project risks|identify (?:my|our) risks|blockers in (?:my|our) project|current blockers)\b/.test(
       p
     ) ||
-    (Boolean(snapshot) && /\b(project risks|identify risks|risk analysis|what risks)\b/.test(p))
+    (Boolean(snapshot) && !snapshot?.isPublicRepositoryDossier && /\b(project risks|identify risks|risk analysis|what risks)\b/.test(p))
   const asksNextSteps =
     /\b(recommend the next development steps|next development steps|what should (?:i|we) build next|what should (?:i|we) do next|next coding step|next milestone step)\b/.test(
       p
-    ) || (Boolean(snapshot) && /\bwhere should (?:i|we) start\b/.test(p))
-  const asksDebug =
-    /\b(help me debug|debug an issue|debug this|stack trace|debugging checklist|fix this error)\b/.test(
-      p
-    ) ||
-    (Boolean(snapshot) &&
-      /\b(explain (?:this|the) error|typeerror|referenceerror|econnrefused|cors error|403 forbidden|401 unauthorized|404 not found|500 error)\b/.test(
-        p
-      ))
+    ) || (Boolean(snapshot) && !snapshot?.isPublicRepositoryDossier && /\bwhere should (?:i|we) start\b/.test(p))
   const asksPlan =
     /\b(help me plan my project|project plan for my workspace|plan my project)\b/.test(p) &&
     Boolean(snapshot)
@@ -600,98 +856,27 @@ export function buildProjectAwareMockMentorResponse(
     /\b(campusprojecthub|campus project hub|different from trello|vs trello|why not just use whatsapp|senior-junior|16 modules|kannada|hindi)\b/.test(
       p
     )
-  const referencesProjectWork =
-    /\b(my project|our project|this project|workspace|task|tasks|milestone|milestones|module|modules|api|endpoint|route|routes|schema|database|mongodb|sql|auth|jwt|rbac|deploy|deployment|test|tests|testing|frontend|backend|bug|error|how should (?:i|we)|what should (?:i|we)|architecture|stack|improve|fix|missing|incomplete)\b/.test(
-      p
-    ) ||
-    Boolean(
-      snapshot &&
-        (snapshot.techStack.some((t) => p.includes(t.toLowerCase())) ||
-          snapshot.moduleNames.some((m) => p.includes(m.toLowerCase())))
-    )
-
-  const asksWorkspaceFollowUp =
-    Boolean(snapshot) &&
-    !isGeneralKnowledgeOrIntro &&
-    referencesProjectWork &&
-    !/^(hi|hello|hey|ok|yes|no|thanks|thank you)$/i.test(p) &&
-    !asksTeam &&
-    !asksDecisions &&
-    !asksResources &&
-    !asksInconsistencies &&
-    !asksOverview &&
-    !asksProgress &&
-    !asksRisks &&
-    !asksNextSteps &&
-    !asksDebug &&
-    !asksPlan
 
   if (
     !asksTeam &&
     !asksDecisions &&
     !asksResources &&
     !asksInconsistencies &&
-    !asksOverview &&
     !asksProgress &&
     !asksRisks &&
     !asksNextSteps &&
-    !asksDebug &&
-    !asksPlan &&
-    !asksWorkspaceFollowUp
+    !asksPlan
   ) {
-    return null
-  }
-
-  if (asksDebug) {
-    const stackText = snapshot ? formatTechStack(snapshot.techStack) : 'Web / Full-Stack (specify your exact stack for deeper guidance)'
-    const projHeading = snapshot ? ` — \`${snapshot.title}\`` : ''
-    const mentionsCorsOrAuth = /\b(cors|401|403|unauthorized|forbidden|jwt|token)\b/.test(p)
-    const specificHint = mentionsCorsOrAuth
-      ? `\n- Check **CORS allowed origins / credentials** and verify your **\`Authorization: Bearer <token>\`** header & server role guard cleanly before blaming database queries.`
-      : `\n- Check request payload validation schema, route parameter matching, and database connection state at the failing boundary.`
-
-    return `### Debugging & Root-Cause Analysis${projHeading}
-
-> **Source Transparency:** Grounded in general software engineering methodology${snapshot ? ` and your workspace stack (\`${stackText}\`)` : ''}. Automated runtime debugging requires sharing your actual error log or failing snippet.
-
-#### 1. Understanding the problem
-To isolate a software defect quickly without breaking working code, separate **reproduction conditions** (exact input, route, user role), **observed failure** (HTTP status, stack trace, UI symptom), and **expected behavior**.
-
-#### 2. Recommended solution
-Follow a deterministic **Reproduce -> Trace -> Narrow -> Verify** loop instead of guessing fixes blindly:
-- Capture the exact failing request or console stack trace first.${specificHint}
-
-\`\`\`ts
-// Quick request/response boundary diagnostic wrapper
-export async function traceBoundary<T>(label: string, fn: () => Promise<T>): Promise<T> {
-  const startedAt = Date.now()
-  try {
-    const result = await fn()
-    console.info(\`[DEBUG:\${label}] ok in \${Date.now() - startedAt}ms\`)
-    return result
-  } catch (err) {
-    console.error(\`[DEBUG:\${label}] failed in \${Date.now() - startedAt}ms\`, err)
-    throw err
-  }
-}
-\`\`\`
-
-#### 3. Implementation steps
-1. Reproduce the bug reliably in isolation and copy the full terminal/browser console error.
-2. Inspect the failing boundary (UI state -> API client payload -> route validator -> service/DB query).
-3. Write a minimal reproduction test or API call asserting the broken behavior.
-4. Apply the smallest root-cause fix and re-run regression tests.
-
-#### 4. Tools required
-- Stack context: \`${stackText}\`
-- Browser DevTools Network & Console inspector + backend structured error logs
-
-#### 5. Potential risks
-- Applying broad catch-all fallbacks can mask validation or permission bugs.
-- Leaving temporary debug logging or hardcoded values before production build checks.
-
-#### 6. Expected result
-A verified root cause with a clean fix covered by a regression check. Paste the exact **error message**, **file path**, and **what triggered it** below if you want me to pinpoint the line-level fix.`
+    if (isGeneralKnowledgeOrIntro) {
+      return null
+    }
+    const smartEngineeringReply = generateProjectEngineeringGuidance({
+      userPrompt,
+      snapshot,
+      history: options?.history,
+      context: options?.context,
+    })
+    return smartEngineeringReply ? smartEngineeringReply.response : null
   }
 
   if (!snapshot) {
@@ -828,21 +1013,17 @@ ${gapsBlock}
 2. **Close Traceability & Evidence Loops:** Link repository code, weekly progress updates, and verification evidence for completed work rather than leaving progress unverified.`
   }
 
-  if (asksOverview) {
-    return `### Project Knowledge Overview — ${snapshot.title}
-
-> **Verified Workspace Snapshot** (\`${snapshot.projectType}\` · ${snapshot.department} · \`${snapshot.academicStatus}\`)
-
-- **Problem Statement Focus:** ${snapshot.problemSummary || 'Not yet recorded in workspace'}
-- **Technology Stack:** \`${stackStr}\`
-- **Stated Objectives (${snapshot.objectives.length}):** ${snapshot.objectives.length > 0 ? snapshot.objectives.join('; ') : 'None recorded'}
-- **Planned Modules (${snapshot.moduleNames.length}):** ${snapshot.moduleNames.length > 0 ? snapshot.moduleNames.join(', ') : 'None recorded'}
-- **Team & Supervision:** ${snapshot.teamMemberCount} accepted member(s) · Guide: **${snapshot.facultyGuideName}**
-- **Execution Telemetry:** ${prog.overallProgressPercent}% overall (${prog.completedTasks}/${prog.totalTasks} tasks · ${prog.completedMilestones}/${prog.totalMilestones} milestones · Health: \`${prog.health}\`)
-- **Recommended Focus:** ${prog.recommendedNextAction}`
-  }
-
   if (asksProgress) {
+    if (snapshot.isPublicRepositoryDossier) {
+      return `### Published Dossier Status — ${snapshot.title}
+
+This is a **published repository dossier** (\`${snapshot.publicationStatus || 'PUBLISHED'}\`), not a private team execution workspace — task boards and private milestone submissions are not attached to public dossiers.
+
+- **Documented Features (${snapshot.features.length}):** ${snapshot.features.slice(0, 6).join(', ') || 'See project overview'}
+- **Modules (${snapshot.moduleNames.length}):** ${snapshot.moduleNames.join(', ') || 'Not listed'}
+- **Links:** GitHub: ${snapshot.githubUrl || 'Not recorded'} · Live Demo: ${snapshot.externalAttribution?.liveDemoStatus === 'UNAVAILABLE' ? 'Unavailable' : snapshot.liveUrl || 'Not recorded'}`
+    }
+
     const activeLines =
       snapshot.activeTaskTitles.length > 0
         ? snapshot.activeTaskTitles.map((t) => `- ${t}`).join('\n')
@@ -914,8 +1095,7 @@ ${riskList}
   }
 
   if (asksNextSteps || asksPlan) {
-    // Explicit honest bootstrap guidance when workspace has ZERO tasks/milestones
-    if (prog.totalTasks === 0 && !snapshot.hasSchedule) {
+    if (!snapshot.isPublicRepositoryDossier && prog.totalTasks === 0 && !snapshot.hasSchedule) {
       const targetModules =
         snapshot.moduleNames.length > 0
           ? snapshot.moduleNames.slice(0, 4).join(', ')
@@ -937,7 +1117,7 @@ Your project currently has **0 completed tasks and 0 milestones**, so your prior
       snapshot.blockedTaskTitles[0] ||
       snapshot.activeTaskTitles[0] ||
       snapshot.pendingMilestoneTitles[0] ||
-      prog.recommendedNextAction
+      (snapshot.modulesDetail[0]?.name ? `Implement & verify ${snapshot.modulesDetail[0].name}` : prog.recommendedNextAction)
 
     return `### ${asksPlan ? 'Project Execution Plan' : 'Recommended Next Development Steps'} — ${snapshot.title}
 
@@ -953,38 +1133,22 @@ Focus the next sprint strictly on closing open milestone prerequisites rather th
 
 #### 3. Implementation steps
 1. **Clear Immediate Bottleneck:** ${prog.recommendedNextAction}
-2. **Advance Active Tasks:** Move active items (\`${snapshot.activeTaskTitles.slice(0, 2).join(', ') || 'starter tasks'}\`) through verification (\`IN_REVIEW\` -> \`COMPLETED\`).
+2. **Advance Active Tasks:** Move active items (\`${snapshot.activeTaskTitles.slice(0, 2).join(', ') || snapshot.modulesDetail.slice(0, 2).map((m) => m.name).join(', ') || 'starter tasks'}\`) through verification (\`IN_REVIEW\` -> \`COMPLETED\`).
 3. **Attach Deliverable Evidence:** Ensure each completed milestone includes reproducible test results and an updated repository link (${snapshot.hasGithubUrl ? 'GitHub connected' : 'GitHub link missing'}).
 
-#### 4. Tools required
-- Project Stack: \`${stackStr}\`
-- CampusProjectHub Workspace Tasks, Weekly Reports & Continuity Traceability
-
-#### 5. Potential risks
-- Accumulating \`${prog.todoTasks + prog.backlogTasks}\` unstarted tasks without integration testing.${snapshot.requirementGaps[0] ? `\n- Consistency alert: ${snapshot.requirementGaps[0]}` : ''}
-
-#### 6. Expected result
-Measurable advancement toward \`${snapshot.pendingMilestoneTitles[0] || 'your next milestone review'}\`, cleaner task velocity, and verifiable audit evidence for faculty defense.`
+#### 4. Potential risks
+- Accumulating \`${prog.todoTasks + prog.backlogTasks}\` unstarted tasks without integration testing.${snapshot.requirementGaps[0] ? `\n- Consistency alert: ${snapshot.requirementGaps[0]}` : ''}`
   }
 
-  // Contextual Technical / Follow-up Mentoring grounded strictly in linked project snapshot (fallback mode)
-  const qSnippet = sanitizeForExternalAI(userPrompt.trim()).slice(0, 120)
-  const relevantModule =
-    snapshot.moduleNames.find((m) => p.includes(m.toLowerCase())) ||
-    snapshot.moduleNames[0] ||
-    'Core System Workflow'
-
-  return `### Contextual Technical Guidance — ${snapshot.title}
-
-> **Grounded in Linked Workspace Record** (\`${snapshot.academicStatus}\` · Progress: ${prog.overallProgressPercent}% · Stack: \`${stackStr}\`)
-
-Addressing your question (**"${qSnippet}"**) in the context of **${snapshot.title}** (${snapshot.department}):
-
-1. **Module & Stack Alignment (\`${relevantModule}\`):** Keep implementation strictly aligned with your recorded stack (\`${stackStr}\`) and target objectives rather than introducing disconnected dependencies.
-2. **Current Priority Anchor:** ${snapshot.activeTaskTitles[0] ? `Tie this directly to active work (\`${snapshot.activeTaskTitles[0]}\`).` : prog.recommendedNextAction}
-3. **Verification & Evidence:** Validate changes with an automated test or repeatable API/UI check before moving tasks to \`IN_REVIEW\`.${
-    snapshot.requirementGaps.length > 0
-      ? `\n\n**Consistency Check Note:** ${snapshot.requirementGaps[0]}`
-      : ''
-  }`
+  // Contextual follow-up fallback for anything inside asksPlan/asksNextSteps -> unreachable safety net
+  const smartFallback = generateProjectEngineeringGuidance({
+    userPrompt,
+    snapshot,
+    history: options?.history,
+    context: options?.context,
+  })
+  return (
+    smartFallback?.response ||
+    `### Engineering Guidance — ${snapshot.title}\n\nNo specific workspace blocker flagged right now. Ask about **architecture**, **database design**, **debugging**, **testing**, **security**, or **viva questions** for targeted technical help.`
+  )
 }

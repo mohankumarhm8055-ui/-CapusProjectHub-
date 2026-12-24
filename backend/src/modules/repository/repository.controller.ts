@@ -1,24 +1,62 @@
 import { Request, Response, NextFunction } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
 import { repositorySearchService } from './repository.search.service.js'
 import { repositoryIngestionService } from './repository.ingestion.service.js'
 import { repositorySubmissionService } from './repository.submission.service.js'
+import { adminProjectService } from './adminProject.service.js'
+import { MAX_ADMIN_IMAGE_BYTES } from '../activity-submissions/evidence.storage.js'
 import { ProjectRepository, VerificationStatus, ITeamMember, IProject } from './project.model.js'
 import { AuditLogRepository } from './auditLog.model.js'
 import { connectionService } from '../connections/connection.service.js'
 import { isValidAssignedFacultyId } from '../proposals/proposal.model.js'
 import { ProjectScheduleRepository } from '../schedules/schedule.model.js'
 
-function isProjectPubliclyVerified(project: IProject): boolean {
+const adminImageMulter = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_ADMIN_IMAGE_BYTES,
+    files: 1,
+  },
+})
+
+export const adminImageUploadMiddleware = (req: Request, res: Response, next: NextFunction): void => {
+  adminImageMulter.single('image')(req, res, (err: any) => {
+    if (!err) {
+      next()
+      return
+    }
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      res.status(400).json({
+        success: false,
+        error: { code: 'FILE_TOO_LARGE', message: 'Thumbnail image exceeds the 5 MB upload size limit.' },
+      })
+      return
+    }
+    res.status(400).json({
+      success: false,
+      error: { code: 'UPLOAD_ERROR', message: err?.message || 'Invalid image upload request.' },
+    })
+  })
+}
+
+function isProjectPubliclyVerified(project: IProject, allowAuthenticatedOnly = false): boolean {
   const isBlockedByPublication =
     project.publicationStatus === 'NOT_PUBLISHED' ||
     project.publicationStatus === 'UNPUBLISHED' ||
     project.publicationStatus === 'ARCHIVED'
 
+  const isBlockedByVisibility =
+    !allowAuthenticatedOnly && project.visibility === 'AUTHENTICATED_ONLY'
+
   return (
     !isBlockedByPublication &&
+    !isBlockedByVisibility &&
     (project.verificationStatus === 'VERIFIED_HISTORICAL' ||
-      (project.verificationStatus === 'FACULTY_APPROVED' && project.reviewStatus === 'APPROVED'))
+      (project.verificationStatus === 'FACULTY_APPROVED' && project.reviewStatus === 'APPROVED') ||
+      (project.publicationStatus === 'PUBLISHED' &&
+        project.reviewStatus !== 'DRAFT' &&
+        project.reviewStatus !== 'REJECTED'))
   )
 }
 
@@ -137,7 +175,7 @@ async function authorizeAccessibleProject(req: Request, res: Response, projectId
     res.status(404).json({ success: false, error: { message: 'Project not found' } })
     return null
   }
-  const isVerified = isProjectPubliclyVerified(project)
+  const isVerified = isProjectPubliclyVerified(project, true)
   const isOwner = req.user?.id === project.uploadedBy
   const isAdmin = req.user?.role === 'admin'
   const isFacultyAuthorized =
@@ -161,6 +199,50 @@ const compareIdeaSchema = z.object({
   description: z.string().trim().min(10, 'Description must be at least 10 characters'),
   technologies: z.array(z.string()).optional().default([]),
   collegeId: z.string().optional().default('rvce-main'),
+})
+
+const adminProjectBodySchema = z.object({
+  title: z.string().trim().min(3, 'Project title must be at least 3 characters.').max(200),
+  shortDescription: z.string().trim().min(10, 'Short description must be at least 10 characters.').max(400),
+  detailedDescription: z.string().trim().min(20, 'Detailed description must be at least 20 characters.').max(10000),
+  problemStatement: z.string().trim().max(4000).optional(),
+  category: z.string().trim().min(2, 'Project category is required.').max(120),
+  technologies: z.array(z.string()).optional().default([]),
+  programmingLanguages: z.array(z.string()).optional().default([]),
+  objectives: z.array(z.string()).optional().default([]),
+  features: z.array(z.string()).optional().default([]),
+  outcomes: z.array(z.string()).optional().default([]),
+  githubUrl: z.string().trim().max(500).optional(),
+  liveUrl: z.string().trim().max(500).optional(),
+  academicYear: z.string().trim().min(4, 'Academic year is required.').max(30),
+  department: z.string().trim().min(2, 'Department is required.').max(150),
+  visibility: z.enum(['PUBLIC', 'AUTHENTICATED_ONLY']).optional().default('PUBLIC'),
+  statusAction: z.enum(['DRAFT', 'PUBLISHED']).optional(),
+  thumbnailFileId: z.string().trim().max(120).optional(),
+  removeThumbnail: z.boolean().optional(),
+  mentorName: z.string().trim().max(150).optional(),
+  contributors: z.array(z.string()).optional().default([]),
+  displayType: z.string().trim().max(80).optional(),
+  externalAttribution: z
+    .object({
+      isExternal: z.boolean().optional().default(true),
+      originalAuthor: z.string().trim().max(150).optional(),
+      originalAuthorHandle: z.string().trim().max(100).optional(),
+      sourcePlatform: z.string().trim().max(60).optional(),
+      sourceRepositoryName: z.string().trim().max(180).optional(),
+      licenseName: z.string().trim().max(120).optional(),
+      licenseStatus: z.enum(['VERIFIED', 'UNVERIFIED_FLAGGED_FOR_REVIEW']).optional(),
+      licenseNotes: z.string().trim().max(500).optional(),
+      attributionNotice: z.string().trim().max(500).optional(),
+      liveDemoStatus: z.enum(['AVAILABLE', 'UNAVAILABLE']).optional(),
+      liveDemoNotes: z.string().trim().max(500).optional(),
+    })
+    .optional(),
+  idempotencyKey: z.string().trim().max(120).optional(),
+})
+
+const adminReasonSchema = z.object({
+  reason: z.string().trim().min(4, 'Provide a brief audit reason (at least 4 characters).').max(500),
 })
 
 export const RepositoryController = {
@@ -201,6 +283,7 @@ export const RepositoryController = {
         limit: limit ? Number(limit) : undefined,
         naturalLanguage: naturalLanguage === 'true',
         sortBy: validSort,
+        includeRestrictedVisibility: false,
       })
 
       const sanitized = await Promise.all(
@@ -253,7 +336,7 @@ export const RepositoryController = {
         res.status(404).json({ success: false, error: { message: 'Project not found' } })
         return
       }
-      if (!isProjectPubliclyVerified(project)) {
+      if (!isProjectPubliclyVerified(project, false)) {
         res.status(403).json({
           success: false,
           error: { message: 'This project record is not publicly published or is restricted.' },
@@ -328,6 +411,7 @@ export const RepositoryController = {
         naturalLanguage: naturalLanguage === 'true',
         sortBy: validSort,
         bookmarkedByUserId: bookmarkedOnly === 'true' ? req.user?.id : undefined,
+        includeRestrictedVisibility: true,
       })
 
       // Mask private contact details & internal review metadata for public callers
@@ -382,7 +466,7 @@ export const RepositoryController = {
       }
 
       // Check if project is authorized for viewing (must be verified + not unpublished/archived/draft-only)
-      const isVerified = isProjectPubliclyVerified(project)
+      const isVerified = isProjectPubliclyVerified(project, true)
 
       const isOwner = req.user?.id === project.uploadedBy
       const isAdmin = req.user?.role === 'admin'
@@ -440,7 +524,8 @@ export const RepositoryController = {
         parsed.title,
         parsed.description,
         parsed.technologies,
-        parsed.collegeId
+        parsed.collegeId,
+        { includeRestrictedVisibility: true }
       )
 
       const topMatch = matches[0]
@@ -1242,6 +1327,202 @@ export const RepositoryController = {
           comments: formatPublicComments(updated, actorId),
         },
       })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * POST /api/repository/admin/assets/image
+   */
+  async uploadAdminThumbnail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const file = req.file
+      if (!file) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'IMAGE_REQUIRED', message: 'Select a PNG, JPG, JPEG, or WEBP thumbnail image to upload.' },
+        })
+        return
+      }
+      const data = await adminProjectService.uploadThumbnailImage(req.user!, {
+        originalName: file.originalname,
+        declaredMimeType: file.mimetype,
+        buffer: file.buffer,
+      })
+      res.status(201).json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * GET /api/repository/admin/projects
+   */
+  async adminListProjects(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await adminProjectService.listProjects(req.user!, {
+        search: req.query.search ? String(req.query.search) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        category: req.query.category ? String(req.query.category) : undefined,
+        origin: req.query.origin ? String(req.query.origin) : undefined,
+      })
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * GET /api/repository/admin/projects/:id
+   */
+  async adminGetProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await adminProjectService.getProjectById(req.user!, String(req.params.id))
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * POST /api/repository/admin/projects
+   */
+  async adminCreateProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = adminProjectBodySchema.parse(req.body)
+      const data = await adminProjectService.createProject(req.user!, parsed)
+      res.status(201).json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * PUT /api/repository/admin/projects/:id
+   */
+  async adminUpdateProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = adminProjectBodySchema.parse(req.body)
+      const data = await adminProjectService.updateProject(req.user!, String(req.params.id), parsed)
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * POST /api/repository/admin/projects/:id/publish
+   */
+  async adminPublishProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined
+      const data = await adminProjectService.changePublicationState(
+        req.user!,
+        String(req.params.id),
+        'PUBLISH',
+        reason
+      )
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * POST /api/repository/admin/projects/:id/unpublish
+   */
+  async adminUnpublishProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = adminReasonSchema.parse(req.body || {})
+      const data = await adminProjectService.changePublicationState(
+        req.user!,
+        String(req.params.id),
+        'UNPUBLISH',
+        parsed.reason
+      )
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * POST /api/repository/admin/projects/:id/archive
+   */
+  async adminArchiveProject(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = adminReasonSchema.parse(req.body || {})
+      const data = await adminProjectService.changePublicationState(
+        req.user!,
+        String(req.params.id),
+        'ARCHIVE',
+        parsed.reason
+      )
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * GET /api/repository/admin/assets/:fileId
+   */
+  async downloadAdminAsset(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { record, buffer } = await adminProjectService.readAdminPreviewAsset(
+        req.user!,
+        String(req.params.fileId)
+      )
+      res.setHeader('Content-Type', record.mimeType)
+      res.setHeader('Content-Length', String(buffer.length))
+      res.setHeader('Content-Disposition', `inline; filename="${record.originalName.replace(/"/g, '')}"`)
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.send(buffer)
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * GET /api/repository/assets/:projectId/:fileId
+   */
+  async downloadAuthenticatedAsset(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { record, buffer } = await adminProjectService.readRepositoryAsset(
+        String(req.params.projectId),
+        String(req.params.fileId),
+        req.user!
+      )
+      res.setHeader('Content-Type', record.mimeType)
+      res.setHeader('Content-Length', String(buffer.length))
+      res.setHeader('Content-Disposition', `inline; filename="${record.originalName.replace(/"/g, '')}"`)
+      res.setHeader('Cache-Control', 'private, max-age=120')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.send(buffer)
+    } catch (err) {
+      next(err)
+    }
+  },
+
+  /**
+   * GET /api/repository/public/assets/:projectId/:fileId
+   */
+  async downloadPublicAsset(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { record, buffer } = await adminProjectService.readRepositoryAsset(
+        String(req.params.projectId),
+        String(req.params.fileId),
+        null
+      )
+      res.setHeader('Content-Type', record.mimeType)
+      res.setHeader('Content-Length', String(buffer.length))
+      res.setHeader('Content-Disposition', `inline; filename="${record.originalName.replace(/"/g, '')}"`)
+      res.setHeader('Cache-Control', 'public, max-age=300')
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.send(buffer)
     } catch (err) {
       next(err)
     }

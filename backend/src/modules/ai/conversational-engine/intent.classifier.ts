@@ -1,12 +1,14 @@
 import { StudentIntent, IConversationContext } from './context.types.js'
 import { ideaAnalyzer } from './idea.analyzer.js'
+import { normalizeAcademicQuery } from './query.understanding.js'
 
 export class IntentClassifier {
   /**
-   * Classifies student message intent using text, active repository memory, and stage
+   * Classifies student message intent using normalized text, active workspace/idea memory, and stage
    */
   classifyIntent(message: string, context: IConversationContext): StudentIntent {
-    const lower = message.toLowerCase().trim()
+    const queryInfo = normalizeAcademicQuery(message)
+    const lower = queryInfo.lower
 
     // 0. Return to Earlier Project Discussion (if student previously pitched another idea)
     if (
@@ -407,6 +409,7 @@ export class IntentClassifier {
     // 4b. Progression / Next Step
     if (
       context.mode === 'CAMPUSPROJECTHUB_INTRO' &&
+      !context.activeProjectId &&
       (lower.includes('tell me more') ||
         lower.includes('next') ||
         lower.includes('continue') ||
@@ -421,25 +424,46 @@ export class IntentClassifier {
     }
 
     // 5. Explicit CampusProjectHub Exploration & Modules
+    // Avoid hijacking questions about a student's selected project or custom topic into CampusProjectHub marketing copy.
+    const mentionsCPH =
+      lower.includes('campusprojecthub') ||
+      lower.includes('campus project hub') ||
+      lower.includes('this platform') ||
+      lower.includes('this portal')
+    const hasCustomIdea =
+      Boolean(context.currentProjectIdea) &&
+      !context.currentProjectIdea!.toLowerCase().includes('college project management') &&
+      !context.currentProjectIdea!.toLowerCase().includes('campusprojecthub')
+    const referencesNonCphTarget =
+      /\b(?:my project|our project|e-commerce|ecommerce|rest api|graphql|microservices|attendance|healthcare|hospital|app|website)\b/i.test(
+        lower
+      )
+    const inCPHIntroContext =
+      !context.activeProjectId &&
+      !hasCustomIdea &&
+      !referencesNonCphTarget &&
+      (context.mode === 'CAMPUSPROJECTHUB_INTRO' ||
+        Boolean(context.currentProjectIdea?.toLowerCase().includes('college project management')) ||
+        Boolean(context.currentProjectIdea?.toLowerCase().includes('campusprojecthub')) ||
+        Boolean(context.lastTopicCovered?.toLowerCase().includes('campusprojecthub')) ||
+        !context.currentProjectIdea)
+
     if (
-      lower.includes('explain its modules') ||
-      lower.includes('explain the modules') ||
-      lower.includes('what are its modules') ||
-      lower.includes('what are the modules') ||
-      lower.includes('what is campusprojecthub') ||
-      lower.includes('tell me about campusprojecthub') ||
-      lower.includes('explain campusprojecthub') ||
-      lower.includes('introduce campusprojecthub') ||
-      lower.includes('how does campusprojecthub work') ||
-      lower.includes('problem statement') ||
+      mentionsCPH ||
       lower.includes('16 modules') ||
       lower.includes('senior-junior') ||
       lower.includes('senior junior') ||
-      lower.includes('architecture') ||
-      lower.includes('system architecture') ||
-      lower.includes('tech stack') ||
-      lower.includes('technology stack') ||
-      lower.includes('database design')
+      (inCPHIntroContext &&
+        (lower.includes('explain its modules') ||
+          lower.includes('explain the modules') ||
+          lower.includes('what are its modules') ||
+          lower.includes('what are the modules') ||
+          lower.includes('problem statement') ||
+          lower.includes('architecture') ||
+          lower.includes('system architecture') ||
+          lower.includes('tech stack') ||
+          lower.includes('technology stack') ||
+          lower.includes('database design')))
     ) {
       return 'CAMPUSPROJECTHUB_INTRO'
     }
@@ -471,44 +495,56 @@ export class IntentClassifier {
     }
 
     // 7. Project Discovery (Full pitch, incomplete pitch, bare title, or tech-only probe)
+    // Exclude code blocks, stack traces / debugging queries, and specific engineering Q&A
     const techOnly = ideaAnalyzer.isTechnologyOnlyInput(message)
-    const looksLikeQuestion =
-      lower.includes('?') ||
-      lower.startsWith('what ') ||
-      lower.startsWith('how ') ||
-      lower.startsWith('why ') ||
-      lower.startsWith('explain ')
     const isGreeting = ['hi', 'hello', 'hey'].includes(lower)
+    const isEngineeringSupportQuery =
+      queryInfo.hasCodeBlock ||
+      queryInfo.hasErrorOrStackTrace ||
+      /\b(debug|fix|error|typeerror|referenceerror|401|403|404|500|cors|viva|install|run locally|database design|schema|security|performance|optimize|testing|unit test|explain this|code review)\b/.test(
+        lower
+      )
 
     if (
-      techOnly.isTechOnly ||
-      lower.includes('i have a mini-project idea') ||
-      lower.includes('i have a project idea') ||
-      lower.includes('i have idea') ||
-      lower.includes('have an idea') ||
-      lower.includes('idea for ') ||
-      lower.includes('have a mini-project idea') ||
-      lower.includes('have a project idea') ||
-      lower.includes('mini-project idea') ||
-      lower.includes('project idea') ||
-      lower.includes('idea about') ||
-      lower.includes('want to develop') ||
-      lower.includes('want to build') ||
-      lower.includes('want to create') ||
-      lower.includes('are developing') ||
-      lower.includes('is developing') ||
-      lower.includes('building') ||
-      lower.includes('developing') ||
-      lower.includes('planning to create') ||
-      lower.includes('planning to build') ||
-      lower.includes('college project management') ||
-      lower.includes('project management system') ||
-      lower.includes('attendance') ||
-      lower.includes('healthcare') ||
-      lower.includes('hospital management') ||
-      /\b(?:hostel|hostl|complaint|grievance|warden|parking|portal|tracking system)\b/i.test(lower) ||
-      (!looksLikeQuestion && !isGreeting && !context.currentProjectIdea && lower.split(/\s+/).length >= 2) ||
-      (context.currentProjectIdea && (lower.includes('my idea') || lower.includes('our project')))
+      !isEngineeringSupportQuery &&
+      !context.activeProjectId &&
+      (techOnly.isTechOnly ||
+        lower.includes('i have a mini-project idea') ||
+        lower.includes('i have a project idea') ||
+        lower.includes('i have idea') ||
+        lower.includes('have an idea') ||
+        lower.includes('idea for ') ||
+        lower.includes('have a mini-project idea') ||
+        lower.includes('have a project idea') ||
+        lower.includes('mini-project idea') ||
+        lower.includes('project idea') ||
+        lower.includes('idea about') ||
+        lower.includes('want to develop') ||
+        lower.includes('want to build') ||
+        lower.includes('want to create') ||
+        lower.includes('are developing') ||
+        lower.includes('is developing') ||
+        lower.includes('planning to create') ||
+        lower.includes('planning to build') ||
+        lower.includes('college project management') ||
+        lower.includes('project management system') ||
+        lower.includes('attendance') ||
+        lower.includes('healthcare') ||
+        lower.includes('hospital management') ||
+        /\b(?:hostel|hostl|complaint|grievance|warden|parking|portal|tracking system)\b/i.test(lower) ||
+        (!queryInfo.looksLikeQuestionOrInstruction &&
+          !isGreeting &&
+          !context.currentProjectIdea &&
+          lower.split(/\s+/).length >= 2 &&
+          lower.split(/\s+/).length <= 45))
+    ) {
+      return 'PROJECT_DISCOVERY'
+    }
+
+    if (
+      context.currentProjectIdea &&
+      !isEngineeringSupportQuery &&
+      (lower.includes('my idea') || /\b(compare|overlap|similar)\b/.test(lower))
     ) {
       return 'PROJECT_DISCOVERY'
     }

@@ -12,6 +12,7 @@ import { repositorySearchService } from '../repository/repository.search.service
 import { knowledgeService } from './knowledge/knowledge.service.js'
 import { conversationalEngine } from './conversational-engine/conversational.engine.js'
 import type { AuthUser } from '../../middleware/auth.middleware.js'
+import { ProjectRepository } from '../repository/project.model.js'
 import { workspaceService } from '../workspace/workspace.service.js'
 import {
   EngineeringDecisionRepository,
@@ -20,10 +21,17 @@ import {
 import { ProjectEvidenceRepository } from '../intelligence/intelligence.model.js'
 import {
   buildAuthorizedProjectSnapshot,
+  buildPublishedRepositorySnapshot,
   buildProjectAwareMockMentorResponse,
   formatProjectContextForPrompt,
   type AuthorizedProjectSnapshot,
 } from './project-context.mentor.js'
+import {
+  classifyQuestionCategory,
+  detectIncorrectUserAssumptions,
+  detectUnavailableSourceInspectionRequest,
+  normalizeAcademicQuery,
+} from './conversational-engine/query.understanding.js'
 
 export class AIService {
   private provider: IAIProvider
@@ -244,7 +252,8 @@ ${formattedMatches.join('\n\n')}
 
   /**
    * Resolves read-only authorized project context for the current user.
-   * Rejects cross-team IDOR attempts (403 FORBIDDEN) while safely degrading on missing/unlinked workspaces.
+   * Rejects cross-team IDOR attempts (403 FORBIDDEN) while safely supporting sanitized
+   * publicly published repository dossiers and degrading cleanly on missing IDs.
    */
   async resolveAuthorizedProjectSnapshot(
     actor: AuthUser | undefined,
@@ -267,6 +276,25 @@ ${formattedMatches.join('\n\n')}
         traceabilityRecords,
       })
     } catch (err: any) {
+      if (err?.statusCode === 403 || err?.statusCode === 404) {
+        const repoProject = await ProjectRepository.findById(projectId).catch(() => null)
+        if (repoProject) {
+          const isAllowedPublicDossier =
+            repoProject.reviewStatus !== 'DRAFT' &&
+            repoProject.reviewStatus !== 'REJECTED' &&
+            repoProject.publicationStatus !== 'UNPUBLISHED' &&
+            repoProject.publicationStatus !== 'ARCHIVED' &&
+            (repoProject.publicationStatus === 'PUBLISHED' ||
+              (repoProject.sourceType === 'ADMIN_IMPORTED_HISTORICAL' &&
+                repoProject.visibility !== 'AUTHENTICATED_ONLY') ||
+              (repoProject.sourceType === 'ADMIN_IMPORTED_HISTORICAL' && Boolean(actor)))
+
+          if (isAllowedPublicDossier) {
+            return buildPublishedRepositorySnapshot(repoProject)
+          }
+        }
+      }
+
       if (err?.statusCode === 403) {
         throw err
       }
@@ -357,12 +385,34 @@ ${formattedMatches.join('\n\n')}
       history
     )
 
+    const queryInfo = normalizeAcademicQuery(userPrompt)
+    const questionCategory = classifyQuestionCategory(
+      queryInfo,
+      turnResult.updatedContext || {},
+      projectSnapshot
+    )
+    const unavailableInspection = detectUnavailableSourceInspectionRequest(queryInfo, projectSnapshot)
+    const detectedAssumptions = detectIncorrectUserAssumptions(userPrompt, projectSnapshot)
+
+    const explicitlyQueriesRepository =
+      /\b(similar|similarity|overlap|past projects?|previous projects?|seniors?|repository|original|duplicate|compare)\b/i.test(
+        queryInfo.lower
+      )
+
     let repoContext = ''
     let retrievalLatencyMs = turnResult.retrievalTelemetry?.latencyMs || 0
     let retrievedRecordsCount = turnResult.retrievalTelemetry?.retrievedCount || 0
     let retrievalFailed = turnResult.retrievalTelemetry?.failed || false
 
-    if (hasLiveCandidate || turnResult.retrievalTelemetry?.failed) {
+    const shouldRunLiveRepoLookup =
+      Boolean(turnResult.retrievedMatches?.length) ||
+      Boolean(turnResult.retrievalTelemetry?.failed) ||
+      (hasLiveCandidate &&
+        (!projectSnapshot
+          ? !queryInfo.hasCodeBlock && !queryInfo.hasErrorOrStackTrace
+          : explicitlyQueriesRepository))
+
+    if (shouldRunLiveRepoLookup) {
       const repoResult = await this.buildRepositoryContext(
         userPrompt,
         turnResult.updatedContext?.currentProjectIdea,
@@ -376,15 +426,56 @@ ${formattedMatches.join('\n\n')}
       retrievalFailed = retrievalFailed || repoResult.failed
     }
 
-    const knowledgeContext = knowledgeService.queryKnowledge(userPrompt)
+    const isNonCphProject =
+      Boolean(projectSnapshot && !projectSnapshot.title.toLowerCase().includes('campusprojecthub')) ||
+      Boolean(
+        turnResult.updatedContext?.currentProjectIdea &&
+          !turnResult.updatedContext.currentProjectIdea.toLowerCase().includes('campusprojecthub') &&
+          !turnResult.updatedContext.currentProjectIdea.toLowerCase().includes('college project management')
+      )
+
+    const knowledgeContext = knowledgeService.queryKnowledge(userPrompt, {
+      hasActiveUserProject: isNonCphProject,
+      isCampusProjectHubTopic:
+        turnResult.intent === 'CAMPUSPROJECTHUB_INTRO' ||
+        turnResult.intent === 'COMPARISON_INQUIRY',
+    })
     const stateSummary = this.buildConversationStateSummary(turnResult.updatedContext)
     const workspaceContext = projectSnapshot ? formatProjectContextForPrompt(projectSnapshot) : ''
-    const projectAwareOverride = buildProjectAwareMockMentorResponse(userPrompt, projectSnapshot)
+    const projectAwareOverride = buildProjectAwareMockMentorResponse(userPrompt, projectSnapshot, {
+      history,
+      context: turnResult.updatedContext,
+    })
 
     const level = turnResult.updatedContext?.technicalExperience || 'intermediate'
     const langPref = turnResult.updatedContext?.languagePreference || 'auto'
 
-    const adaptiveDirective = `\n\n[ADAPTIVE_TEACHING_DIRECTIVE]\nAdapt technical depth for a **${level}** engineering student without reducing accuracy. Language preference: ${langPref} (keep code identifiers, library names, and API names in English). Use verified [AUTHORIZED_PROJECT_WORKSPACE_CONTEXT] and [COLLEGE REPOSITORY INTELLIGENCE DETECTED] facts strictly when present; ask at most one focused clarifying question if essential requirements are missing, and never fabricate links, team members, or evaluation scores.`
+    const directiveNotes = [
+      `Adapt technical depth for a **${level}** engineering student without reducing accuracy.`,
+      `Detected Intent Category: ${questionCategory} | Desired Style: ${
+        queryInfo.verbosity === 'concise'
+          ? 'CONCISE & DIRECT (answer briefly without filler, greetings, or long boilerplate)'
+          : 'CLEAR & STRUCTURED (deeply technical, practical, and directly focused on the question)'
+      }.`,
+      `Language preference: ${langPref} (keep code identifiers, library names, and API names in English).`,
+      'Use verified [AUTHORIZED_PROJECT_WORKSPACE_CONTEXT] and [COLLEGE REPOSITORY INTELLIGENCE DETECTED] facts strictly when present; never fabricate links, files, schema details, team members, or scores.',
+      ...(questionCategory === 'ERROR_DEBUGGING'
+        ? [
+            'Debugging Rule: Diagnose Most Likely Cause(s) FIRST, explain why it occurs, then give concrete fix and verification step.',
+          ]
+        : []),
+      ...(unavailableInspection.needsDisclosure
+        ? [
+            `Strict Honesty Alert: The user referenced "${unavailableInspection.requestedArtifact}", which is NOT readable/cloned in this workspace. Explicitly disclose that live source/README files cannot be inspected unless pasted, and avoid claiming to read them.`,
+          ]
+        : []),
+      ...(detectedAssumptions.length > 0
+        ? [`User Assumption Mismatch To Correct: ${detectedAssumptions.join(' ')}`]
+        : []),
+      'Skip repetitive greetings, generic praise, and unnecessary trailing questions when the answer is complete.',
+    ]
+
+    const adaptiveDirective = `\n\n[ADAPTIVE_TEACHING_DIRECTIVE]\n${directiveNotes.join('\n- ')}`
 
     const liveSystemPrompt = this.buildLiveBudgetedPrompt(
       {
@@ -405,10 +496,14 @@ ${formattedMatches.join('\n\n')}
     if (knowledgeContext) mockFallbackSystemPrompt += `\n\n${knowledgeContext}`
     mockFallbackSystemPrompt += `\n\n[CONVERSATIONAL_ENGINE_RESPONSE]\n${projectAwareOverride || turnResult.responseMarkdown}`
 
-    // Selective recent window (6 turns) backed by structured summary above rather than sending full raw history
-    const formattedMessages: AIMessagePayload[] = history.slice(-6).map((m) => ({
+    // Selective recent window (10 turns) keeping latest turn complete and compacting verbose older assistant turns
+    const recentSlice = history.slice(-10)
+    const formattedMessages: AIMessagePayload[] = recentSlice.map((m, idx) => ({
       role: m.role,
-      content: m.content,
+      content:
+        idx < recentSlice.length - 2 && m.role === 'assistant' && m.content.length > 1600
+          ? `${m.content.slice(0, 1500)}\n...[earlier response truncated for context window]...`
+          : m.content,
     }))
 
     const liveMessages: AIMessagePayload[] = formattedMessages.map((m) => ({

@@ -201,7 +201,7 @@ export const MongoNotificationModel = mongoose.model<NotificationDocument>('Noti
 const INITIAL_PROFILES: IStudentProfile[] = [
   {
     studentId: 'senior-alex-chen',
-    displayName: 'Alex Chen',
+    displayName: 'Prof. Madhu Malathy L',
     department: 'Computer Science and Engineering',
     graduationYear: 2025,
     isAvailableForMentoring: true,
@@ -216,7 +216,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-priya-patel',
-    displayName: 'Priya Patel',
+    displayName: 'Prof. Ashwini C S',
     department: 'Computer Science and Engineering',
     graduationYear: 2025,
     isAvailableForMentoring: true,
@@ -246,7 +246,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-ananya-sharma',
-    displayName: 'Ananya Sharma',
+    displayName: 'Prof. Shalini I S',
     department: 'Computer Science & Engineering',
     graduationYear: 2026,
     isAvailableForMentoring: true,
@@ -276,7 +276,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-kiran-kumar',
-    displayName: 'Kiran Kumar',
+    displayName: 'Dr. Adarsh M J',
     department: 'Information Science & Engineering',
     graduationYear: 2026,
     isAvailableForMentoring: true,
@@ -291,7 +291,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-pooja-hegde',
-    displayName: 'Pooja Hegde',
+    displayName: 'Prof. Gagana Deepa J',
     department: 'Information Science & Engineering',
     graduationYear: 2026,
     isAvailableForMentoring: true,
@@ -306,7 +306,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-deepak-rao',
-    displayName: 'Deepak Rao',
+    displayName: 'Prof. Ashwini C S',
     department: 'Computer Science & Engineering',
     graduationYear: 2025,
     isAvailableForMentoring: true,
@@ -336,7 +336,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-siddharth-m',
-    displayName: 'Siddharth M',
+    displayName: 'Prof. Shekar H G',
     department: 'Data Science & Artificial Intelligence',
     graduationYear: 2024,
     isAvailableForMentoring: true,
@@ -366,7 +366,7 @@ const INITIAL_PROFILES: IStudentProfile[] = [
   },
   {
     studentId: 'senior-karthik-rao',
-    displayName: 'Karthik Rao',
+    displayName: 'Prof. Shekar H G',
     department: 'Computer Science & Engineering',
     graduationYear: 2024,
     isAvailableForMentoring: true,
@@ -548,6 +548,28 @@ export const inMemoryConnectionStore = new InMemoryConnectionStore()
 export const inMemoryMessageStore = new InMemoryMessageStore()
 export const inMemoryNotificationStore = new InMemoryNotificationStore()
 
+export const OFFICIAL_MENTOR_DIRECTORY_ORDER: string[] = [
+  'senior-alex-chen',
+  'senior-priya-patel',
+  'senior-ananya-sharma',
+  'senior-kiran-kumar',
+  'senior-pooja-hegde',
+  'senior-deepak-rao',
+  'senior-siddharth-m',
+  'senior-karthik-rao',
+]
+
+const LEGACY_PLACEHOLDER_MENTOR_NAMES = [
+  'Alex Chen',
+  'Priya Patel',
+  'Ananya Sharma',
+  'Kiran Kumar',
+  'Pooja Hegde',
+  'Deepak Rao',
+  'Siddharth M',
+  'Karthik Rao',
+]
+
 export async function seedMentorProfiles(): Promise<void> {
   if (!isMongoConnected()) {
     return
@@ -560,5 +582,14 @@ export async function seedMentorProfiles(): Promise<void> {
       { $setOnInsert: profileData },
       { upsert: true }
     )
+    if (profile.isAvailableForMentoring) {
+      await MongoProfileModel.updateOne(
+        {
+          studentId: profile.studentId,
+          displayName: { $in: LEGACY_PLACEHOLDER_MENTOR_NAMES },
+        },
+        { $set: { displayName: profile.displayName } }
+      )
+    }
   }
 }

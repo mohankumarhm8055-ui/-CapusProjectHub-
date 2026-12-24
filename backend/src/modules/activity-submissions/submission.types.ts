@@ -137,7 +137,7 @@ export interface IEvidenceFileRecord {
   activityId: string
   submissionId: string
   revisionNumber: number
-  sourceKind?: 'ACTIVITY_SUBMISSION' | 'WEEKLY_REPORT' | 'FINAL_DELIVERABLE'
+  sourceKind?: 'ACTIVITY_SUBMISSION' | 'WEEKLY_REPORT' | 'FINAL_DELIVERABLE' | 'ADMIN_REPOSITORY_ASSET'
   submissionScope: ActivitySubmissionMode
   ownerStudentId?: string
   originalName: string
