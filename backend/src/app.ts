@@ -56,8 +56,7 @@ export function createApp(): Express {
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true)
-        const normalized = origin.trim().replace(/\/$/, '')
-        if (allowedOrigins.includes(normalized)) {
+        if (isAllowedCorsOrigin(origin, allowedOrigins)) {
           return callback(null, true)
         }
         return callback(new Error(`CORS origin not allowed: ${origin}`))
@@ -151,4 +150,39 @@ export function createApp(): Express {
   app.use(errorHandler)
 
   return app
+}
+
+/**
+ * Validates CORS origins using exact configured matches plus Netlify deploy/branch
+ * preview subdomains derived from an explicitly configured https *.netlify.app host.
+ */
+export function isAllowedCorsOrigin(origin: string, allowedOrigins: string[]): boolean {
+  const normalized = origin.trim().replace(/\/$/, '')
+  if (allowedOrigins.includes(normalized)) {
+    return true
+  }
+
+  let parsedOrigin: URL
+  try {
+    parsedOrigin = new URL(normalized)
+  } catch {
+    return false
+  }
+
+  if (parsedOrigin.protocol !== 'https:') {
+    return false
+  }
+
+  const originHost = parsedOrigin.hostname.toLowerCase()
+  return allowedOrigins.some((allowed) => {
+    try {
+      const allowedUrl = new URL(allowed)
+      if (allowedUrl.protocol !== 'https:') return false
+      const allowedHost = allowedUrl.hostname.toLowerCase()
+      if (!allowedHost.endsWith('.netlify.app')) return false
+      return originHost.endsWith(`--${allowedHost}`) || originHost.endsWith(`.${allowedHost}`)
+    } catch {
+      return false
+    }
+  })
 }

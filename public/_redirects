@@ -1,1 +1,3 @@
+/api/* https://campusprojecthub-backend.onrender.com/api/:splat 200!
+/health https://campusprojecthub-backend.onrender.com/health 200!
 /* /index.html 200

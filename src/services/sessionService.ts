@@ -86,16 +86,42 @@ export function clearAuthSession(): void {
   notifyAuthChanged()
 }
 
+const PRODUCTION_RENDER_API_URL = 'https://campusprojecthub-backend.onrender.com'
+const PRODUCTION_NETLIFY_HOST = 'cumpusprojecthub.netlify.app'
+
+export function normalizeConfiguredApiBaseUrl(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return ''
+  let normalized = raw.trim().replace(/\/+$/, '')
+  if (!normalized || normalized === '/') return ''
+  if (normalized.toLowerCase().endsWith('/api')) {
+    normalized = normalized.slice(0, -4).replace(/\/+$/, '')
+  }
+  return normalized
+}
+
 export function getApiBaseUrl(): string {
-  const envBase = (import.meta as any).env?.VITE_API_BASE_URL
-  if (envBase && typeof envBase === 'string') {
-    return envBase.replace(/\/$/, '')
+  const configuredBase = normalizeConfiguredApiBaseUrl((import.meta as any).env?.VITE_API_BASE_URL)
+  if (configuredBase) {
+    if (typeof window === 'undefined' || configuredBase !== window.location.origin) {
+      return configuredBase
+    }
   }
-  if (typeof window !== 'undefined' && window.location.hostname === 'cumpusprojecthub.netlify.app') {
-    return 'https://campusprojecthub-backend.onrender.com'
-  }
-  if (typeof window !== 'undefined' && window.location.port === '4173') {
-    return 'http://127.0.0.1:5000'
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase()
+    if (host === PRODUCTION_NETLIFY_HOST) {
+      return PRODUCTION_RENDER_API_URL
+    }
+    // Branch/deploy-preview Netlify hosts route relative /api/* requests via Netlify proxy rules
+    // unless VITE_API_BASE_URL is explicitly configured, avoiding CORS failures on older backends.
+    if (
+      host.endsWith(`--${PRODUCTION_NETLIFY_HOST}`) ||
+      host.endsWith(`.${PRODUCTION_NETLIFY_HOST}`)
+    ) {
+      return ''
+    }
+    if (window.location.port === '4173') {
+      return 'http://127.0.0.1:5000'
+    }
   }
   return ''
 }

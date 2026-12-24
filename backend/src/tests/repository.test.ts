@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test'
 import assert from 'node:assert'
 import http from 'node:http'
-import { createApp } from '../app.js'
+import { createApp, isAllowedCorsOrigin } from '../app.js'
 import { seedRepository } from '../modules/repository/repository.seeder.js'
 import { inMemoryProjectStore } from '../modules/repository/project.model.js'
 import { inMemoryAuditLogStore } from '../modules/repository/auditLog.model.js'
@@ -472,5 +472,18 @@ describe('CampusProjectHub Repository Intelligence Engine Test Suite', () => {
       (await fetch(`${baseUrl}/api/repository/audit/nonexistent-project-id`, { headers: admin1.headers })).status,
       200
     )
+  })
+
+  test('CORS helper allows configured Netlify production and preview subdomains while blocking untrusted domains', () => {
+    const allowed = ['https://cumpusprojecthub.netlify.app']
+    assert.strictEqual(isAllowedCorsOrigin('https://cumpusprojecthub.netlify.app', allowed), true)
+    assert.strictEqual(isAllowedCorsOrigin('https://main--cumpusprojecthub.netlify.app', allowed), true)
+    assert.strictEqual(
+      isAllowedCorsOrigin('https://6b2d6033adf69c3412dda7db--cumpusprojecthub.netlify.app', allowed),
+      true
+    )
+    assert.strictEqual(isAllowedCorsOrigin('http://main--cumpusprojecthub.netlify.app', allowed), false)
+    assert.strictEqual(isAllowedCorsOrigin('https://evil.netlify.app', allowed), false)
+    assert.strictEqual(isAllowedCorsOrigin('https://cumpusprojecthub.netlify.app.evil.com', allowed), false)
   })
 })

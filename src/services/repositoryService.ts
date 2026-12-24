@@ -245,7 +245,7 @@ class RepositoryService {
           signal: filters.signal,
         })
         if (pubRes.ok) {
-          const pubJson = await pubRes.json()
+          const pubJson = await parseJsonResponse<any>(pubRes, 'Public repository search')
           return {
             projects: pubJson.data || [],
             totalCount: pubJson.totalCount ?? (pubJson.data ? pubJson.data.length : 0),
@@ -253,10 +253,17 @@ class RepositoryService {
             totalPages: pubJson.totalPages ?? 1,
           }
         }
+        const pubErrJson = await parseJsonResponse<any>(pubRes, 'Public repository search')
+        throw new Error(
+          pubErrJson?.error?.message || `Failed to search repository projects (${pubRes.status})`
+        )
       }
-      throw new Error(`Failed to search repository projects (${res.status})`)
+      const errJson = await parseJsonResponse<any>(res, 'Repository search')
+      throw new Error(
+        errJson?.error?.message || `Failed to search repository projects (${res.status})`
+      )
     }
-    const json = await res.json()
+    const json = await parseJsonResponse<any>(res, 'Repository search')
     return {
       projects: json.data || [],
       totalCount: json.totalCount ?? (json.data ? json.data.length : 0),
@@ -275,13 +282,18 @@ class RepositoryService {
       if (isAuthed && res.status === 401) {
         const pubRes = await fetch(`${getBase()}/public/projects/${id}`)
         if (pubRes.ok) {
-          const pubJson = await pubRes.json()
+          const pubJson = await parseJsonResponse<any>(pubRes, 'Public project details')
           return pubJson.data
         }
+        const pubErrJson = await parseJsonResponse<any>(pubRes, 'Public project details')
+        throw new Error(
+          pubErrJson?.error?.message || `Project not found or inaccessible (${pubRes.status})`
+        )
       }
-      throw new Error(`Project not found or inaccessible (${res.status})`)
+      const errJson = await parseJsonResponse<any>(res, 'Project details')
+      throw new Error(errJson?.error?.message || `Project not found or inaccessible (${res.status})`)
     }
-    const json = await res.json()
+    const json = await parseJsonResponse<any>(res, 'Project details')
     return json.data
   }
 
@@ -390,7 +402,7 @@ class RepositoryService {
     const res = await fetch(`${getBase()}/admin/projects${qs ? `?${qs}` : ''}`, {
       headers: this.getHeaders(),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Load admin repository projects')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to load admin repository projects (${res.status})`)
     }
@@ -401,7 +413,7 @@ class RepositoryService {
     const res = await fetch(`${getBase()}/admin/projects/${projectId}`, {
       headers: this.getHeaders(),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Fetch admin project details')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to fetch project details (${res.status})`)
     }
@@ -414,7 +426,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify(payload),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Create admin project')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to create project (${res.status})`)
     }
@@ -430,7 +442,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify(payload),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Update admin project')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to update project (${res.status})`)
     }
@@ -443,7 +455,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify({ reason }),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Publish admin project')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to publish project (${res.status})`)
     }
@@ -456,7 +468,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify({ reason }),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Unpublish admin project')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to unpublish project (${res.status})`)
     }
@@ -469,7 +481,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify({ reason }),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Archive admin project')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to archive project (${res.status})`)
     }
@@ -487,7 +499,7 @@ class RepositoryService {
       method: 'POST',
       headers: this.getHeaders(),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Update project like')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to update like (${res.status})`)
     }
@@ -505,7 +517,7 @@ class RepositoryService {
       method: 'POST',
       headers: this.getHeaders(),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Update project bookmark')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to update bookmark (${res.status})`)
     }
@@ -529,7 +541,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify({ content, parentCommentId }),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Post comment')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to post comment (${res.status})`)
     }
@@ -553,7 +565,7 @@ class RepositoryService {
       headers: this.getHeaders(),
       body: JSON.stringify({ content }),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Edit comment')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to edit comment (${res.status})`)
     }
@@ -575,7 +587,7 @@ class RepositoryService {
       method: 'DELETE',
       headers: this.getHeaders(),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Delete comment')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to delete comment (${res.status})`)
     }
@@ -597,11 +609,59 @@ class RepositoryService {
       method: 'POST',
       headers: this.getHeaders(),
     })
-    const json = await res.json().catch(() => ({}))
+    const json = await parseJsonResponse<any>(res, 'Toggle comment like')
     if (!res.ok) {
       throw new Error(json?.error?.message || `Failed to toggle comment like (${res.status})`)
     }
     return json.data
+  }
+}
+
+/**
+ * Validates HTTP response content-type and ensures HTML error/SPA fallback pages fail cleanly
+ * with an actionable message instead of triggering raw `Unexpected token '<'` JSON parse crashes.
+ */
+async function parseJsonResponse<T = any>(res: Response, actionLabel: string): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase()
+  const isJsonContentType =
+    contentType.includes('application/json') || contentType.includes('+json')
+  const isHtmlContentType =
+    contentType.includes('text/html') || contentType.includes('application/xhtml+xml')
+
+  if (
+    isHtmlContentType ||
+    (contentType && !isJsonContentType && !contentType.startsWith('text/plain'))
+  ) {
+    throw new Error(
+      `${actionLabel}: backend returned ${contentType || 'non-JSON'} (HTTP ${res.status}) instead of JSON. Verify VITE_API_BASE_URL and API proxy routing.`
+    )
+  }
+
+  const rawText = await res.text()
+  const trimmed = rawText.trimStart()
+
+  if (trimmed.startsWith('<')) {
+    throw new Error(
+      `${actionLabel}: backend returned HTML instead of JSON (HTTP ${res.status}). Verify VITE_API_BASE_URL and API proxy routing.`
+    )
+  }
+
+  if (!trimmed) {
+    if (!res.ok) {
+      return {} as T
+    }
+    throw new Error(`${actionLabel}: backend returned an empty response (HTTP ${res.status}).`)
+  }
+
+  try {
+    return JSON.parse(rawText) as T
+  } catch {
+    if (!res.ok && contentType && !isJsonContentType) {
+      return {} as T
+    }
+    throw new Error(
+      `${actionLabel}: invalid JSON payload from server (HTTP ${res.status}, content-type: ${contentType || 'unspecified'}).`
+    )
   }
 }
 

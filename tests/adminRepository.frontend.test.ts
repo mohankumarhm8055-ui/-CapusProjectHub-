@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import { repositoryService } from '../src/services/repositoryService.ts'
 import {
   extractApiErrorMessage,
+  getApiBaseUrl,
   getAuthToken,
+  normalizeConfiguredApiBaseUrl,
   resolveBackendAssetUrl,
   setAuthSession,
   clearAuthSession,
@@ -242,5 +244,65 @@ describe('Frontend Repository Service — Admin Publishing & Client API Integrat
     assert.equal(getAuthToken(), null)
     assert.equal(resolveBackendAssetUrl('/api/repository/public/assets/p1/f1'), '/api/repository/public/assets/p1/f1')
     assert.equal(resolveBackendAssetUrl('https://cdn.example.com/a.png'), 'https://cdn.example.com/a.png')
+  })
+
+  it('5. Rejects HTML SPA fallback and non-JSON error responses before JSON parsing across public/admin repository methods', async () => {
+    clearAuthSession()
+    const htmlBody = '<!doctype html><html lang="en"><body>SPA</body></html>'
+
+    globalThis.fetch = (async () =>
+      new Response(htmlBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=UTF-8' },
+      })) as any
+
+    await assert.rejects(
+      () => repositoryService.searchProjects({ page: 1, limit: 9 }),
+      (err: Error) => {
+        assert.match(err.message, /returned text\/html/i)
+        assert.doesNotMatch(err.message, /Unexpected token '<'/)
+        return true
+      }
+    )
+
+    setAuthSession('test-admin-jwt', {
+      id: 'adm-1',
+      email: 'admin@campusprojecthub.edu',
+      role: 'admin',
+      fullName: 'Test Admin',
+    })
+
+    globalThis.fetch = (async () =>
+      new Response('<html><body>502 Bad Gateway</body></html>', {
+        status: 502,
+        headers: { 'Content-Type': 'text/html' },
+      })) as any
+
+    await assert.rejects(
+      () => repositoryService.adminListProjects(),
+      /returned text\/html.*HTTP 502/i
+    )
+  })
+
+  it('6. Resolves production Render API URL for Netlify primary domain and proxy path for branch/preview hosts', () => {
+    assert.equal(
+      normalizeConfiguredApiBaseUrl('https://campusprojecthub-backend.onrender.com/api/'),
+      'https://campusprojecthub-backend.onrender.com'
+    )
+    assert.equal(normalizeConfiguredApiBaseUrl(' / '), '')
+
+    ;(globalThis as any).window.location = {
+      hostname: 'cumpusprojecthub.netlify.app',
+      port: '',
+      origin: 'https://cumpusprojecthub.netlify.app',
+    }
+    assert.equal(getApiBaseUrl(), 'https://campusprojecthub-backend.onrender.com')
+
+    ;(globalThis as any).window.location = {
+      hostname: 'main--cumpusprojecthub.netlify.app',
+      port: '',
+      origin: 'https://main--cumpusprojecthub.netlify.app',
+    }
+    assert.equal(getApiBaseUrl(), '')
   })
 })
